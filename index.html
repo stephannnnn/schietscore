@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#212121">
+<title>Schijfscan</title>
+<meta name="claude:search" content="Mobiele app voor schietsporters om een foto van een schietkaart te maken, waarna de kogelgaten automatisch worden herkend en de score wordt berekend. Donker thema met een beige schietschijf, oranje knoppen en een competitieoverzicht van de beste twaalf kaarten per discipline. Vergelijkbaar met een target scanner of schietscore-app.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<style>
+:root{--bg:#2f2f2f;--bar:#212121;--line:#444;--ink:#f1f1f1;--mute:#a9a9a9;--acc:#f39200;--blue:#3d7bff;--bad:#e5533d;--ok:#3fae5a;--card:#383838;--paper:#f8e7c2}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip;overscroll-behavior-y:contain}
+button,input,select,textarea{font:inherit;color:inherit}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:6px;min-height:64px;padding:env(safe-area-inset-top) 8px 0;background:var(--bar)}
+header h1{flex:1;margin:0 0 0 8px;font-size:22px;font-weight:500;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header h1 small{display:block;font-size:15px;color:var(--mute);font-weight:400}
+.ib{width:48px;height:48px;border:0;background:none;border-radius:50%;display:grid;place-items:center;cursor:pointer;flex:none}
+.ib:active{background:#ffffff1a}.ib svg{width:26px;height:26px;fill:currentColor}
+main{padding-bottom:110px}
+.fab{position:fixed;right:20px;bottom:calc(24px + env(safe-area-inset-bottom));width:64px;height:64px;border-radius:50%;border:0;background:var(--acc);color:#fff;display:grid;place-items:center;box-shadow:0 6px 16px #0008;cursor:pointer;z-index:6}
+.fab svg{width:30px;height:30px;fill:#fff}
+.row{display:flex;align-items:center;gap:14px;padding:12px 8px 12px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.row:active{background:#ffffff0d}
+.row .thumb{width:84px;height:84px;flex:none;background:var(--paper)}
+.row .txt{flex:1}
+.row .t1{font-size:18px}.row .t2{color:var(--ink);font-size:15px;margin-top:2px}.row .t3{color:var(--mute);font-size:14px;margin-top:2px}
+.row.p{padding-left:16px}
+.badge{display:inline-block;min-width:30px;padding:1px 7px;border-radius:5px;background:#6a6a6a;font-size:14px;text-align:center;margin-right:6px}
+.badge.acc{background:var(--acc);color:#fff}.badge.ok{background:var(--ok);color:#fff}.badge.bad{background:var(--bad);color:#fff}
+.num{font-size:20px;font-variant-numeric:tabular-nums}
+.empty{padding:48px 24px;text-align:center;color:var(--mute)}
+.empty b{display:block;color:var(--ink);font-size:19px;margin-bottom:6px}
+.sec{padding:16px}
+.sec h2{font-size:17px;font-weight:500;margin:6px 0 10px;color:var(--acc)}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px;padding:10px 16px;color:#ddd;font-size:15px}
+.hist{display:grid;grid-template-columns:repeat(11,minmax(0,1fr));gap:4px;padding:6px 16px 14px;align-items:end;border-bottom:1px solid var(--line)}
+.hist div{text-align:center;font-size:13px;color:var(--mute)}
+.hist i{display:block;background:#ddd;margin:0 0 4px;border-top:2px solid #ddd}
+.hist b{display:block;color:var(--ink);font-size:16px;font-weight:400}
+canvas.tgt{display:block;width:100%;touch-action:none;background:var(--paper)}
+.wrap{max-width:760px;margin:0 auto}
+.tools{display:flex;flex-wrap:wrap;gap:8px;padding:10px 12px;background:#000}
+.btn{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid #666;background:#3a3a3a;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.btn.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:500}
+.btn.red{border-color:var(--bad);color:#ffb3a6}
+.btn svg{width:20px;height:20px;fill:currentColor}
+.scoreline{padding:10px 14px;background:#000;font-size:16px}
+.scoreline .shots{letter-spacing:.5px;word-spacing:4px;margin-top:2px}
+.scoreline .d{color:var(--acc)}
+.note{margin:10px 12px;padding:10px 12px;border-radius:8px;background:#4a3a1c;border:1px solid #8a6420;font-size:15px}
+.note.err{background:#4a2420;border-color:#a04030}
+.note.ok{background:#1f3d27;border-color:#357a46}
+label.f{display:block;margin:14px 0 4px;color:var(--mute);font-size:14px}
+input.f,select.f,textarea.f{width:100%;min-height:48px;padding:10px 12px;border-radius:8px;border:1px solid #555;background:#262626;font-size:16px}
+input.f:focus,select.f:focus,textarea.f:focus,.btn:focus-visible,.ib:focus-visible,.fab:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 12px}
+.drawer{position:fixed;inset:0;z-index:20;display:none}
+.drawer.open{display:block}
+.drawer .sh{position:absolute;inset:0;background:#0009}
+.drawer nav{position:absolute;top:0;bottom:0;left:0;width:min(300px,82vw);background:#262626;padding-top:env(safe-area-inset-top);box-shadow:4px 0 20px #000a;overflow:auto}
+.drawer .brand{display:flex;align-items:center;gap:12px;padding:22px 18px;border-bottom:1px solid var(--line);font-size:21px}
+.drawer .brand img{width:48px;height:48px}
+.drawer a{display:flex;align-items:center;gap:16px;padding:0 20px;min-height:52px;color:var(--ink);text-decoration:none;font-size:16px}
+.drawer a svg{width:24px;height:24px;fill:var(--mute)}
+.drawer a.cur{background:#ffffff12;color:var(--acc)}.drawer a.cur svg{fill:var(--acc)}
+.modal{position:fixed;inset:0;z-index:30;display:grid;place-items:center;background:#000a;padding:16px}
+.modal .box{width:min(440px,100%);max-height:86vh;overflow:auto;background:#333;border-radius:14px;padding:20px;box-shadow:0 10px 40px #000}
+.modal h3{margin:0 0 10px;font-size:19px;font-weight:500}
+.modal .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:18px;flex-wrap:wrap}
+.choice{display:block;width:100%;text-align:left;margin:6px 0;padding:12px 14px;border-radius:10px;border:1px solid #555;background:#2a2a2a;cursor:pointer}
+.choice small{display:block;color:var(--mute)}
+.choice.sel{border-color:var(--acc);background:#3d2f1a}
+.prog{height:6px;background:#444;border-radius:3px;overflow:hidden;margin-top:14px}
+.prog i{display:block;height:100%;background:var(--acc);width:0;transition:width .2s}
+.comp{margin:12px;padding:14px 16px;background:var(--card);border-radius:12px}
+.comp .top{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.comp .avg{font-size:34px;font-weight:300;font-variant-numeric:tabular-nums;line-height:1}
+.comp .bar{height:8px;background:#555;border-radius:4px;margin:12px 0 6px;overflow:hidden}
+.comp .bar i{display:block;height:100%;background:var(--acc)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chips span{padding:3px 9px;border-radius:14px;background:var(--acc);color:#fff;font-size:14px;font-variant-numeric:tabular-nums}
+.chips span.out{background:#4a4a4a;color:#aaa;text-decoration:line-through}
+.mute{color:var(--mute)}
+.yr{display:flex;gap:8px;padding:12px 12px 0;overflow-x:auto}
+.help h3{color:var(--acc);font-weight:500;margin:22px 0 6px}
+.help p,.help li{color:#ddd}
+.trend{width:100%;height:160px;display:block}
+.doubt{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;background:#4a3a1c;border-top:1px solid #8a6420}
+.doubt .t{flex:1 1 180px}
+.seg{display:inline-flex;border:1px solid #666;border-radius:8px;overflow:hidden}
+.seg button{min-height:44px;padding:0 14px;border:0;background:#3a3a3a;cursor:pointer}
+.seg button.on{background:var(--acc);color:#fff}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header id="bar"></header>
+<main id="view" class="wrap"><div class="empty"><b>Schijfscan laden…</b></div></main>
+<div id="fabs"></div>
+<div class="drawer" id="drawer"><div class="sh" data-close></div><nav id="nav"></nav></div>
+<div id="modals"></div>
+<input type="file" id="cam" accept="image/*" capture="environment" hidden>
+<input type="file" id="gal" accept="image/*" hidden>
+<input type="file" id="imp" accept="application/json,.json" hidden>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
