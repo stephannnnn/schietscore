@@ -110,3 +110,44 @@ export function advies(an) {
 }
 
 export const seriesStats = scores => ({ avg: mean(scores), sd: sd(scores) });
+
+// Mogelijke oorzaken bij een richting (sector 0-7, 0 = boven)
+export function oorzaken(an, sec) {
+  if (an.w === 'pistol') return (PISTOOL[sec] || []).map(([t, a]) => ({ soort: 'oorzaak', titel: t, tekst: a }));
+  const h = sec * 1.5 || 12;
+  return GEWEER.map(g => ({ g, d: circ(g.h, h) })).filter(x => x.d <= 1.6).map(x => ({ soort: 'oorzaak', titel: x.g.t, tekst: x.g.a }));
+}
+
+/**
+ * Analyse over de hele serie (alle kaarten van een discipline).
+ * @param cards [{an, total, date}] met an = analyse() van één kaart
+ */
+export function serieAdvies(cards, all) {
+  const out = [];
+  const list = cards.filter(c => c.an);
+  const n = list.length;
+  if (!n) return out;
+  const totals = list.map(c => c.total);
+  const st = seriesStats(totals);
+  out.push({ soort: 'tip', titel: `${n} kaart${n === 1 ? '' : 'en'} in de serie`, tekst: `Gemiddelde ${st.avg.toFixed(1).replace('.', ',')} punten, spreiding tussen kaarten ±${st.sd.toFixed(1).replace('.', ',')}. Beste ${Math.max(...totals)}, laagste ${Math.min(...totals)}.` });
+  if (n >= 3) {
+    const cnt = new Array(8).fill(0);
+    list.forEach(c => { if (c.an.off > Math.max(c.an.R * 0.04, c.an.meanR * 0.4)) cnt[sectorOf(c.an.mx, c.an.my)]++; });
+    let best = 0;
+    for (let i = 0; i < 8; i++) if (cnt[i] + cnt[(i + 1) % 8] > cnt[best] + cnt[(best + 1) % 8]) best = i;
+    const hits = cnt[best] + cnt[(best + 1) % 8], sec = cnt[best] >= cnt[(best + 1) % 8] ? best : (best + 1) % 8;
+    if (hits / n >= 0.6) {
+      out.push({ soort: 'correctie', titel: `Terugkerende fout: groep ${SECTORS[sec]}`, tekst: `In ${hits} van ${n} kaarten ligt het trefpunt ${SECTORS[best]}/${SECTORS[(best + 1) % 8]} van het midden. Dat is geen toeval maar een systematische afwijking.` + (all && all.dist ? ` Gemiddeld ${all.off.toFixed(1).replace('.', ',')} mm = ca. ${MOA(all.off, all.dist).toFixed(1).replace('.', ',')} MOA op ${all.dist} m: stel het richtmiddel bij of corrigeer de oorzaak.` : '') });
+      if (all) out.push(...oorzaken(all, sec));
+    } else out.push({ soort: 'goed', titel: 'Geen vaste afwijking', tekst: 'De richting van je groep verschilt van kaart tot kaart. Dat wijst eerder op wisselende techniek dan op een visierfout; verstel het richtmiddel niet.' });
+    const sp = list.map(c => c.an.spreadMm);
+    const h = Math.floor(n / 2), first = sp.slice(0, h).reduce((a, b) => a + b, 0) / h, last = sp.slice(n - h).reduce((a, b) => a + b, 0) / h;
+    if (last < first * 0.85) out.push({ soort: 'goed', titel: 'Groepen worden kleiner', tekst: `De spreiding is gedaald van ${first.toFixed(1).replace('.', ',')} naar ${last.toFixed(1).replace('.', ',')} mm. Ga zo door.` });
+    else if (last > first * 1.15) out.push({ soort: 'trend', titel: 'Groepen worden groter', tekst: `De spreiding steeg van ${first.toFixed(1).replace('.', ',')} naar ${last.toFixed(1).replace('.', ',')} mm. Kijk naar vermoeidheid, materiaal en trainingsfrequentie.` });
+    const t1 = totals.slice(0, h).reduce((a, b) => a + b, 0) / h, t2 = totals.slice(n - h).reduce((a, b) => a + b, 0) / h;
+    if (t2 - t1 >= 1) out.push({ soort: 'goed', titel: 'Scores stijgen', tekst: `Het gemiddelde is gestegen van ${t1.toFixed(1).replace('.', ',')} naar ${t2.toFixed(1).replace('.', ',')}.` });
+    else if (t1 - t2 >= 1) out.push({ soort: 'trend', titel: 'Scores dalen', tekst: `Het gemiddelde is gedaald van ${t1.toFixed(1).replace('.', ',')} naar ${t2.toFixed(1).replace('.', ',')}.` });
+  }
+  if (all) out.push(...advies(all).filter(a => a.soort === 'spreiding' || a.soort === 'tip'));
+  return out;
+}

@@ -1,5 +1,5 @@
-import { TARGETS, DISCIPLINES, DISC_GROUPS, CALIBERS, scoreShot, groupStats, competition, ringDia, lowRing, sheetName, extent } from './targets.js';
-import { analyse, advies, SECTORS, PISTOOL, GEWEER } from './advies.js';
+import { TARGETS, DISCIPLINES, DISC_GROUPS, CALIBERS, scoreShot, borderDistance, groupStats, competition, ringDia, lowRing, sheetName, extent } from './targets.js';
+import { analyse, advies, serieAdvies, oorzaken, sectorOf, SECTORS } from './advies.js';
 import { loadImage, analyze } from './detect.js';
 import { drawScene, drawTarget, drawHeat, fitView, targetThumb } from './render.js';
 import { db, uid } from './db.js';
@@ -328,7 +328,7 @@ VIEWS.card = async (p, cur) => {
     ${c.manual ? '<p class="mute">Handmatig ingevoerde score.</p>' : ''}
     <label class="f"><input type="checkbox" id="cc" ${c.comp !== false ? 'checked' : ''}> Telt mee voor de interne competitie</label>
     <label class="f" for="cn">Notities</label><textarea class="f" id="cn" rows="2" placeholder="bijv. afgestempeld, baan 3">${esc(c.notes || '')}</textarea>
-    ${!c.manual && shots.length ? `<br><br><span class="seg"><button data-act="vT" class="on">Schijf</button><button data-act="vP">Foto</button></span> <button class="btn pri" data-act="ana">${ic('target')}Analyse &amp; advies</button>` : ''}
+    ${!c.manual && shots.length ? `<div class="tools" style="margin-top:14px;background:none;padding:0;align-items:stretch"><span class="seg"><button data-act="vT" class="on">Schijf</button><button data-act="vP">Foto</button></span><button class="btn pri" data-act="ana">${ic('target')}Analyse &amp; advies</button></div>` : ''}
   </div>`;
   view().innerHTML = html;
   const save = async () => { c.comp = $('#cc').checked; c.notes = $('#cn').value.trim(); await db.put('cards', c); };
@@ -806,7 +806,7 @@ VIEWS.comp = async (p, cur) => {
       <div class="mute">${r.missing ? `Nog <b style="color:var(--ink)">${r.missing}</b> kaart${r.missing === 1 ? '' : 'en'} nodig voor ${need}.` : `De ${need} beste kaarten tellen. Een nieuwe kaart verbetert je gemiddelde als hij hoger is dan <b style="color:var(--ink)">${r.lowest}</b>.`}
       ${!r.missing ? ` Elk punt boven ${r.lowest} levert ${nl(1 / need, 3)} op je gemiddelde.` : ''}</div>
       <div class="chips">${byDate.map(c => `<span class="${r.ids.has(c.id) ? '' : 'out'}" title="${fdate(c.date)}">${c.total}</span>`).join('')}</div>
-      <div style="margin-top:10px"><button class="btn" data-act="heat" data-d="${esc(disc)}" data-y="${yr}">${ic('target')}Heatmap</button></div>
+      <div style="margin-top:10px"><button class="btn" data-act="heat" data-d="${esc(disc)}" data-y="${yr}">${ic('target')}Analyse discipline &amp; heatmap</button></div>
       <div class="mute" style="margin-top:8px;font-size:14px">Totaal telling: ${r.sum} punten · beste ${Math.max(...list.map(c => c.total))} · in volgorde van datum; doorgestreept telt niet mee.</div></div>`;
   }
   view().innerHTML = html;
@@ -926,7 +926,7 @@ VIEWS.help = async () => {
   <h3>Militair Pistool en Service Pistol</h3>
   <p>Deze disciplines worden op meerdere schijven geschoten (Militair Pistool 3 kaarten, Service Pistol 2 kaarten). Scan de eerste kaart; in het bewerkscherm tik je daarna op <b>Kaart Rechts scannen</b> (bij Militair Pistool: Kaart Midden en Kaart Rechts). Met de tabs wissel je tussen Kaart Links en Kaart Rechts. Elke kaart heeft 12 gaten (Service Pistol), samen 24 treffers. Staan er op een kaart meer treffers dan toegestaan, dan tellen de hoogste overtollige treffers niet mee.</p>
   <h3>Score</h3>
-  <p>Er wordt geteld volgens het reglement: raakt de rand van het kogelgat (schotmaat) de ringlijn, dan telt de hogere ring. Daarom is het juiste kaliber bij de discipline belangrijk.</p>
+  <p>Er wordt geteld volgens het KNSA-reglement en de ISSF-regels: raakt de rand van het kogelgat de buitenrand van een ringlijn, dan telt de hogere ring. De app rekent met de schotmaat (flens) uit het reglement (5,6 mm voor .22; 9,65 mm voor .38/9 mm; 11,66 mm voor .45/Militair Pistool; 8,0 mm voor .308) plus de flenstolerantie van 0,05 mm en de halve lijndikte van de ringlijn. Bij de KKG-schijf model 1986 telt een 10 alleen als de schotmaat het witte punt geheel bedekt. Controleer het kaliber bij de discipline.</p>
   <h3>Interne competitie</h3>
   <p>Per discipline tellen de <b>12 beste kaarten</b> van het jaar. Lever je meer dan 12 kaarten in, dan vervangt een hogere score automatisch de laagste. Het scherm Competitie laat je gemiddelde zien, welke kaarten meetellen en welke score je nodig hebt om je gemiddelde te verbeteren. Zet bij een trainingskaart het vinkje ‘Telt mee’ uit.</p>
   <h3>Kaart niet herkend?</h3>
@@ -942,11 +942,7 @@ function wedge(cx, cy, r0, r1, a0, a1) {
 }
 const advHtml = list => list.map(a => `<div class="adv ${a.soort}"><b>${esc(a.titel)}</b><div>${esc(a.tekst)}</div></div>`).join('');
 
-function causesFor(an, sec) {
-  if (an.w === 'pistol') return (PISTOOL[sec] || []).map(([t, a]) => ({ soort: 'oorzaak', titel: t, tekst: a }));
-  const h = sec * 1.5 || 12;
-  return GEWEER.map(g => ({ g, d: Math.min(Math.abs(g.h - h) % 12, 12 - Math.abs(g.h - h) % 12) })).filter(x => x.d <= 1.6).map(x => ({ soort: 'oorzaak', titel: x.g.t, tekst: x.g.a }));
-}
+const causesFor = oorzaken;
 
 VIEWS.analyse = async (p, cur) => {
   const c = await db.get('cards', p.id);
@@ -1034,34 +1030,85 @@ VIEWS.analyse = async (p, cur) => {
   };
 };
 
-// ---------- heatmap: huidige stand per discipline ----------
+// ---------- analyse van de hele discipline (gemiddelde fouten over de serie) + heatmap ----------
+function dirChart(an, sel) {
+  const st = SECTORS.map((_, i) => { const l = an.pts.filter(q => sectorOf(q.x, q.y) === i); return { n: l.length, avg: l.length ? l.reduce((a, q) => a + q.s.score, 0) / l.length : 0 }; });
+  const mx = Math.max(1, ...st.map(x => x.n)), avg = an.pts.reduce((a, q) => a + q.s.score, 0) / an.n;
+  let sv = `<svg viewBox="0 0 280 280" class="chart" role="img" aria-label="Richting en grootte"><circle cx="140" cy="140" r="122" fill="#2c2c2c"/>`;
+  st.forEach((x, i) => {
+    const a0 = i * 45 - 22.5, a1 = a0 + 45, op = x.n ? 0.25 + 0.75 * x.n / mx : 0.06;
+    sv += `<path d="${wedge(140, 140, 46, 120, a0 + 0.8, a1 - 0.8)}" fill="#f39200" fill-opacity="${op.toFixed(2)}" stroke="${sel === i ? '#fff' : '#444'}" stroke-width="${sel === i ? 2.5 : 1}" data-act="sec" data-i="${i}"/>`;
+    const [tx, ty] = polar(140, 140, 86, i * 45);
+    sv += `<text x="${tx.toFixed(1)}" y="${(ty - 2).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="18" font-weight="700" pointer-events="none">${x.n || ''}</text>`;
+    if (x.n) sv += `<text x="${tx.toFixed(1)}" y="${(ty + 13).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="11" pointer-events="none">gem. ${nl(x.avg, 1)}</text>`;
+  });
+  return { svg: sv + `<circle cx="140" cy="140" r="42" fill="#1e1e1e"/><text x="140" y="138" text-anchor="middle" fill="#fff" font-size="26" font-weight="700">${nl(avg, 1)}</text><text x="140" y="156" text-anchor="middle" fill="#aaa" font-size="11">gem. schot</text></svg>`, st };
+}
+
 VIEWS.heat = async (p, cur) => {
   const { folders, cards } = await loadAll();
   const fmap = new Map(folders.map(f => [f.id, f])), d = discOf(p.disc), yr = p.year || String(new Date().getFullYear());
-  bar('Heatmap', 'back', '', `${d.name}`);
+  bar('Analyse discipline', 'back', '', d.name);
   const list = cards.filter(c => fmap.get(c.folderId)?.disc === p.disc && !c.manual && c.comp !== false && c.date.startsWith(yr) && c.shots?.length)
-    .map(c => ({ ...c, total: cardTotal(c) }));
+    .map(c => ({ ...c, total: cardTotal(c) })).sort((a, b) => a.date.localeCompare(b.date));
   const r = competition(list, settings.need);
-  let all = false;
-  if (!list.length) { view().innerHTML = '<div class="empty"><b>Geen gescande kaarten</b>Voor een heatmap zijn gescande kaarten met schoten nodig.</div>'; return; }
+  if (!list.length) { view().innerHTML = '<div class="empty"><b>Geen gescande kaarten</b>Voor deze analyse zijn gescande kaarten met schoten nodig.</div>'; return; }
   const cnt = {}; list.forEach(c => { const k = c.target || fmap.get(c.folderId).target; cnt[k] = (cnt[k] || 0) + 1; });
   const t = tgt(Object.entries(cnt).sort((a, b) => b[1] - a[1])[0][0]);
+  let all = false, tab = 'dir', sel = -1;
+  const o = { w: d.w, dist: d.dist, left: settings.left };
   const paint = () => {
     const use = list.filter(c => (all || r.ids.has(c.id)) && (c.target || fmap.get(c.folderId).target) === t.id);
+    const per = use.map(c => ({ c, total: c.total, date: c.date, an: analyse(c.shots, t, o) }));
     const shots = use.flatMap(c => c.shots);
-    const an = analyse(shots, t, { w: d.w, dist: d.dist, left: settings.left });
-    view().innerHTML = `<div class="sec"><div class="mute">${esc(d.name)} · ${yr}</div>
-      <span class="seg"><button data-act="hm" data-a="0" class="${all ? '' : 'on'}">Tellende kaarten (${use.length})</button><button data-act="hm" data-a="1" class="${all ? 'on' : ''}">Alle kaarten</button></span></div>
-      <canvas class="tgt ro" id="hm"></canvas>
-      <div class="sec"><div class="legend"><i></i><span>weinig</span><span>veel schoten</span></div>
-      <p class="mute">${shots.length} schoten op ${use.length} kaart${use.length === 1 ? '' : 'en'} · gemiddelde stand ${nl(r.avg)} · wit kruis = gemiddeld trefpunt${an ? ` (${nl(an.off, 1)} mm ${an.dir})` : ''}</p></div>
-      <div class="sec"><h2>Advies voor deze discipline</h2>${advHtml(advies(an))}</div>`;
-    const cv = $('#hm'), H = Math.round(Math.min(cv.clientWidth, Math.max(280, innerHeight * 0.55)));
-    drawHeat(cv, t, shots, { h: H }); cv.style.height = H + 'px';
+    const an = analyse(shots, t, o);
+    if (!an) { view().innerHTML = '<div class="empty">Geen schoten.</div>'; return; }
+    let body = '';
+    if (tab === 'dir') {
+      const ch = dirChart(an, sel);
+      body = ch.svg + `<div class="mute" style="text-align:center">Alle ${an.n} schoten samen · tik op een segment voor mogelijke oorzaken</div>`
+        + (sel >= 0 ? `<h3>Segment ${SECTORS[sel]}: ${ch.st[sel].n} schot${ch.st[sel].n === 1 ? '' : 'ten'}</h3>${advHtml(oorzaken(an, sel)) || '<p class="mute">Geen specifieke oorzaken voor deze richting.</p>'}` : '');
+    } else if (tab === 'card') {
+      const W = 320, H = 200, pl = 30, pr = 8, pt = 10, pb = 22, n = per.length, tot = per.map(x => x.total);
+      const lo = Math.max(0, Math.min(...tot) - 5), hi = Math.max(...tot) + 2, avg = tot.reduce((a, b) => a + b, 0) / n;
+      const x = i => pl + (n < 2 ? (W - pl - pr) / 2 : i * (W - pl - pr) / (n - 1)), y = v => pt + (hi - v) / (hi - lo || 1) * (H - pt - pb - 44);
+      const offs = per.map(q => q.an ? q.an.off : 0), om = Math.max(1, ...offs);
+      let sv = `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Score per kaart">`;
+      sv += `<line x1="${pl}" x2="${W - pr}" y1="${y(avg)}" y2="${y(avg)}" stroke="#f39200" stroke-dasharray="4 4"/><text x="${pl - 4}" y="${y(avg) + 4}" text-anchor="end" fill="#f39200" font-size="10">${Math.round(avg)}</text>`;
+      sv += `<polyline fill="none" stroke="#fff" stroke-width="2" points="${tot.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')}"/>`;
+      sv += tot.map((v, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="4" fill="#f39200"/><text x="${x(i).toFixed(1)}" y="${(y(v) - 8).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="9">${v}</text>`).join('');
+      sv += offs.map((v, i) => `<rect x="${(x(i) - 5).toFixed(1)}" y="${(H - pb - v / om * 34).toFixed(1)}" width="10" height="${(v / om * 34).toFixed(1)}" fill="#4aa3df" opacity="0.8"/><text x="${x(i).toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="#aaa" font-size="9">${i + 1}</text>`).join('');
+      body = sv + `</svg><div class="mute" style="text-align:center">Wit: score per kaart · oranje stippellijn: gemiddelde · blauwe balken: afstand trefpunt tot midden (mm)</div>`
+        + `<table class="tbl"><tr><th>#</th><th>Datum</th><th>Score</th><th>Trefpunt</th><th>Spreiding</th></tr>${per.map((q, i) => `<tr><td>${i + 1}</td><td>${fdate(q.date)}</td><td><b>${q.total}</b></td><td>${q.an ? `${nl(q.an.off, 1)} mm ${q.an.dir}` : '–'}</td><td>${q.an ? nl(q.an.spreadMm, 1) + ' mm' : '–'}</td></tr>`).join('')}</table>`;
+    } else body = `<canvas class="tgt ro" id="hm"></canvas><div class="legend"><i></i><span>weinig</span><span>veel schoten</span></div><p class="mute">Wit kruis = gemiddeld trefpunt over alle schoten.</p>`;
+    view().innerHTML = `<div class="sec"><div class="mute">${esc(d.name)} · ${yr} · ${an.n} schoten op ${use.length} kaart${use.length === 1 ? '' : 'en'} · gemiddelde stand ${nl(r.avg)}</div>
+      <span class="seg"><button data-act="hm" data-a="0" class="${all ? '' : 'on'}">Tellende kaarten</button><button data-act="hm" data-a="1" class="${all ? 'on' : ''}">Alle kaarten</button></span>
+      <div class="tabs"><span class="seg"><button data-act="dtab" data-tab="dir" class="${tab === 'dir' ? 'on' : ''}">Richting</button><button data-act="dtab" data-tab="card" class="${tab === 'card' ? 'on' : ''}">Per kaart</button><button data-act="dtab" data-tab="heat" class="${tab === 'heat' ? 'on' : ''}">Heatmap</button></span></div></div>
+      <div class="sec">${body}</div>
+      <div class="sec"><h2>Gemiddelde fouten over de serie</h2>${advHtml(serieAdvies(per, an))}
+      <p class="mute">Gebaseerd op alle schoten van de gekozen kaarten. Patronen die in meerdere kaarten terugkomen zijn systematisch en dus goed te corrigeren.</p></div>`;
+    if (tab === 'heat') { const cv = $('#hm'), H = Math.round(Math.min(cv.clientWidth, Math.max(280, innerHeight * 0.55))); cv.style.height = H + 'px'; drawHeat(cv, t, shots, { h: H }); }
   };
   paint();
-  cur.handlers = { hm: a => { all = a.dataset.a === '1'; paint(); } };
+  cur.handlers = { hm: a => { all = a.dataset.a === '1'; sel = -1; paint(); }, dtab: a => { tab = a.dataset.tab; sel = -1; paint(); }, sec: a => { sel = sel === +a.dataset.i ? -1 : +a.dataset.i; paint(); } };
 };
+
+// Reglement 2026: schotmaat en ringlijnen anders gewaardeerd; bestaande kaarten eenmalig opnieuw tellen.
+async function rescoreAll() {
+  if ((await db.get('kv', 'scoreV')) >= 3) return;
+  const oldMm = { '9': 9.65, '9.1': 9.65, '11.5': 11.66, '7.8': 8 };
+  const folders = await db.all('folders'), fm = new Map(folders.map(f => [f.id, f]));
+  for (const f of folders) { const n = oldMm[String(f.calMm)]; if (n && CALIBERS.some(c => c.label === f.cal && c.mm === n)) await db.put('folders', Object.assign(f, { calMm: n })); }
+  for (const c of await db.all('cards')) {
+    const f = fm.get(c.folderId);
+    if (!f || c.manual || !c.shots?.length) continue;
+    const t = tgt(c.target || f.target);
+    c.shots = c.shots.map(s => ({ ...s, ...scoreShot(t, s.x, s.y, f.calMm) }));
+    c.calMm = f.calMm; c.total = shotsTotal(c.shots, f);
+    await db.put('cards', c);
+  }
+  await db.put('kv', 3, 'scoreV');
+}
 
 // ---------- start ----------
 (async () => {
@@ -1072,6 +1119,7 @@ VIEWS.heat = async (p, cur) => {
       const d = DISCIPLINES.find(x => x.abbr === f.disc);
       if (d?.sheets && (f.sheets !== d.sheets || f.shots !== d.shots)) await db.put('folders', { ...f, sheets: d.sheets, shots: d.shots });
     }
+    await rescoreAll();
   } catch (e) { console.warn(e); }
   navigator.storage?.persist?.().catch(() => {});
   stack.push({ view: 'home', params: {} });

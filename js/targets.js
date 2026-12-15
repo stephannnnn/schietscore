@@ -14,8 +14,8 @@ export const TARGETS = [
   { id: 'issf300g', kind: 'round', name: 'ISSF 300m Geweer', d: lin(100, 100), black: 600, inner: 50, noAuto: true },
   { id: 'woerden', kind: 'round', name: 'KNSA 100m Geweer "Woerden"', d: [28, 61, 95, 128, 161, 195, 228, 261, 295, 328], black: 195, inner: 11 },
   { id: 'bds1', kind: 'round', name: 'BDS 100m Geweer (Z1 "Spiegel Nr. 1")', d: lin(34, 34), black: 204, inner: 17 },
-  { id: 'knsa12kk', kind: 'round', name: 'KNSA 12m Klein kaliber geweer, model 1986 (5 visuelen)', d: [1.4, 2.7, 6.8, 10.9, 15, 20, 25, 30, 35, 40], black: 25, inner: 0, prior: -0.5, bulls: [[0, 0], [-45, -55], [45, -55], [-45, 55], [45, 55]] },
-  { id: 'kkk12', kind: 'round', name: 'KNSA 12m Klein kaliber karabijn, KKK-schijf (5 visuelen)', d: [12.5, 25, 37.5, 50, 62.5], black: 50, inner: 0, bulls: [[0, 0], [-49, -55], [49, -55], [-49, 55], [49, 55]] },
+  { id: 'knsa12kk', cover10: true, mouR: 3.4, kind: 'round', name: 'KNSA 12m Klein kaliber geweer, model 1986 (5 visuelen)', d: [1.4, 2.7, 6.8, 10.9, 15, 20, 25, 30, 35, 40], black: 25, inner: 0, prior: -0.5, bulls: [[0, 0], [-45, -55], [45, -55], [-45, 55], [45, 55]] },
+  { id: 'kkk12', mouR: 6.25, kind: 'round', name: 'KNSA 12m Klein kaliber karabijn, KKK-schijf (5 visuelen)', d: [12.5, 25, 37.5, 50, 62.5], black: 50, inner: 0, bulls: [[0, 0], [-49, -55], [49, -55], [-49, 55], [49, 55]] },
   { id: 'pg300', kind: 'round', name: 'KNSA PG300 visueel (Precisie Geweer 300m)', d: [30, 57, 85, 112, 139, 166, 194, 221, 248, 275], black: 0, inner: 11, noAuto: true },
   { id: 'pg100', kind: 'round', name: 'KNSA PG100 visueel (Precisie Geweer 100m)', d: [3, 10, 20, 30, 40, 50, 60], black: 0, inner: 0, noAuto: true },
   { id: 'mp_gk', kind: 'oval', name: 'Militair Pistool / Service Pistol Groot Kaliber (76×45)', r0: 50, c0: 25, w: 430, h: 740 },
@@ -32,11 +32,11 @@ export const CALIBERS = [
   { label: '.22 LR', mm: 5.6 },
   { label: '4.5mm (lucht)', mm: 4.5 },
   { label: '.223 / 5.56', mm: 5.7 },
-  { label: '9mm', mm: 9.0 },
-  { label: '.38 / .357', mm: 9.1 },
+  { label: '9mm', mm: 9.65 },
+  { label: '.38 / .357', mm: 9.65 },
   { label: '.40 S&W', mm: 10.2 },
-  { label: '.45 ACP', mm: 11.5 },
-  { label: '7.62 / .308', mm: 7.8 },
+  { label: '.45 ACP', mm: 11.66 },
+  { label: '7.62 / .308', mm: 8.0 },
   { label: '.44', mm: 10.9 },
   { label: 'Schotmaat .38 (9,65 mm)', mm: 9.65 },
   { label: 'Schotmaat .459 (11,66 mm)', mm: 11.66 },
@@ -135,8 +135,14 @@ function ovalDist(t, f, x, y) {
 }
 
 // Score: raakt de rand van het kogelgat (schotmaat) de lijn, dan telt de hogere waarde.
+// Reglement (KNSA S&W art. 11 + ISSF GTR 5.2.1): de waarde is die van de hoogste ring die door het kogelgat
+// (schotmaat/flens) wordt geraakt; de ringmaten gelden voor de buitenrand van de ringlijn.
+// reach = straal waarmee het gat de lijn bereikt: halve schotmaat (+ flenstolerantie 0,05 mm)
+// plus de halve lijndikte (ringlijnen zijn 0,1 tot 1,0 mm dik en de foto geeft de lijnmidden).
+export const lineWidth = t => t.lw ?? (t.kind === 'oval' ? 0.5 : (t.d[1] - t.d[0]) <= 8 ? 0.2 : (t.d[1] - t.d[0]) <= 20 ? 0.3 : 0.75);
+export const reach = (t, calMm) => calMm / 2 + 0.025 + lineWidth(t) / 2;
 export function scoreShot(t, x, y, calMm) {
-  const g = calMm / 2;
+  const g = reach(t, calMm);
   let score = 0, dec = 0;
   if (t.kind === 'oval') {
     const inCard = Math.abs(x) <= t.w / 2 + g && Math.abs(y) <= t.h / 2 + g;
@@ -146,8 +152,11 @@ export function scoreShot(t, x, y, calMm) {
   }
   if (t.bulls) { const l = localOf(t, x, y); x = l.x; y = l.y; }
   const e = Math.hypot(x, y) - g;
-  for (let k = 10; k >= lowRing(t); k--) if (e <= ringDia(t, k) / 2) { score = k; break; }
-  const inner = t.inner > 0 && e <= t.inner / 2;
+  // KKG-schijf model 1986: 10 alleen als de schotmaat het witte punt geheel bedekt
+  const top = t.cover10 ? (Math.hypot(x, y) + t.d[0] / 2 <= calMm / 2 + 0.025 ? 10 : 9) : 10;
+  for (let k = top; k >= lowRing(t); k--) if (e <= ringDia(t, k) / 2) { score = k; break; }
+  // mouche: bij 12m-schijven moet het schot geheel binnen de mouchering vallen
+  const inner = t.mouR ? Math.hypot(x, y) + calMm / 2 <= t.mouR : t.inner > 0 && e <= t.inner / 2;
   if (score > 0) {
     const outer = ringDia(t, score) / 2, innerR = score < 10 ? ringDia(t, score + 1) / 2 : 0;
     const band = score < 10 ? outer - innerR : (t.d[1] - t.d[0]) / 2;
@@ -159,7 +168,7 @@ export function scoreShot(t, x, y, calMm) {
 
 // afstand (mm) tot de dichtstbijzijnde scoregrens; gebruikt voor "twijfel op de lijn"
 export function borderDistance(t, x, y, calMm) {
-  const g = calMm / 2;
+  const g = reach(t, calMm);
   let best = Infinity;
   if (t.kind === 'oval') { for (let f = 1; f <= 5; f++) best = Math.min(best, Math.abs(ovalDist(t, f, x, y) - g)); return best; }
   if (t.bulls) { const l = localOf(t, x, y); x = l.x; y = l.y; }
