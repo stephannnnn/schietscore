@@ -14,12 +14,19 @@ export const TARGETS = [
   { id: 'issf300g', kind: 'round', name: 'ISSF 300m Geweer', d: lin(100, 100), black: 600, inner: 50, noAuto: true },
   { id: 'woerden', kind: 'round', name: 'KNSA 100m Geweer "Woerden"', d: [28, 61, 95, 128, 161, 195, 228, 261, 295, 328], black: 195, inner: 11 },
   { id: 'bds1', kind: 'round', name: 'BDS 100m Geweer (Z1 "Spiegel Nr. 1")', d: lin(34, 34), black: 204, inner: 17 },
-  { id: 'knsa12kk', kind: 'round', name: 'KNSA 12m Klein kaliber geweer (1 visueel)', d: [1.4, 2.7, 6.8, 10.9, 15, 20, 25, 30, 35, 40], black: 25, inner: 0, prior: -0.5 },
+  { id: 'knsa12kk', kind: 'round', name: 'KNSA 12m Klein kaliber geweer, model 1986 (5 visuelen)', d: [1.4, 2.7, 6.8, 10.9, 15, 20, 25, 30, 35, 40], black: 25, inner: 0, prior: -0.5, bulls: [[0, 0], [-45, -55], [45, -55], [-45, 55], [45, 55]] },
+  { id: 'kkk12', kind: 'round', name: 'KNSA 12m Klein kaliber karabijn, KKK-schijf (5 visuelen)', d: [12.5, 25, 37.5, 50, 62.5], black: 50, inner: 0, bulls: [[0, 0], [-49, -55], [49, -55], [-49, 55], [49, 55]] },
   { id: 'pg300', kind: 'round', name: 'KNSA PG300 visueel (Precisie Geweer 300m)', d: [30, 57, 85, 112, 139, 166, 194, 221, 248, 275], black: 0, inner: 11, noAuto: true },
   { id: 'pg100', kind: 'round', name: 'KNSA PG100 visueel (Precisie Geweer 100m)', d: [3, 10, 20, 30, 40, 50, 60], black: 0, inner: 0, noAuto: true },
   { id: 'mp_gk', kind: 'oval', name: 'Militair Pistool / Service Pistol Groot Kaliber (76×45)', r0: 50, c0: 25, w: 430, h: 740 },
   { id: 'sp_kk', kind: 'oval', name: 'Service Pistol Klein Kaliber (50×35)', r0: 30, c0: 15, w: 330, h: 480 },
 ];
+
+// Schijven met dezelfde afmetingen als een andere schijf, maar met eigen naam (herkenning gaat via het origineel)
+const alias = (id, of, name) => { const b = TARGETS.find(t => t.id === of); TARGETS.push({ ...b, id, name, noAuto: true, alias: of }); };
+alias('kkp25', 'issf25p', 'KNSA 25m Klein kaliber pistool (precisie)');
+alias('gkp25', 'issf25p', 'KNSA 25m Grootkaliber pistool (precisie)');
+alias('kkp10', 'issf10lp', 'KNSA 10m Klein kaliber pistool');
 
 export const CALIBERS = [
   { label: '.22 LR', mm: 5.6 },
@@ -39,43 +46,46 @@ export const CALIBERS = [
 // gauge = schotmaat (flens) uit het KNSA-reglement; die bepaalt de telling op de lijn.
 export const DISCIPLINES = [
   // --- interne competitie SV Beilen ---
-  { g: 'beilen', abbr: 'DSR', name: 'DSR / Dynamic Service Rifle', target: 'woerden', cal: '.223 / 5.56', shots: 10 },
-  { g: 'beilen', abbr: 'DB', name: 'Dynamisch Beilen / Action Shooting', target: 'issf25p', cal: '9mm', shots: 10 },
-  { g: 'beilen', abbr: 'GKG', name: 'Groot Kaliber Geweer', target: 'woerden', cal: '7.62 / .308', shots: 10 },
-  { g: 'beilen', abbr: 'GKG-AR', name: 'Groot Kaliber Geweer AR-15', target: 'woerden', cal: '.223 / 5.56', shots: 10 },
-  { g: 'beilen', abbr: 'GKP', name: 'Groot Kaliber Pistool / Revolver', target: 'issf25p', cal: '9mm', shots: 10 },
-  { g: 'beilen', abbr: 'KKG', name: 'Klein Kaliber Geweer', target: 'issf50g', cal: '.22 LR', shots: 10 },
-  { g: 'beilen', abbr: 'KKPG', name: 'Klein Kaliber Precisie Geweer', target: 'issf50g', cal: '.22 LR', shots: 10 },
-  { g: 'beilen', abbr: 'KKK', name: 'Klein Kaliber Karabijn', target: 'issf50g', cal: '.22 LR', shots: 10 },
-  { g: 'beilen', abbr: 'KKP', name: 'Klein Kaliber Pistool / Revolver', target: 'issf10lp', cal: '.22 LR', shots: 10 },
-  { g: 'beilen', abbr: 'LT', name: 'Legacy and Trapper (Lever Action)', target: 'woerden', cal: '.38 / .357', shots: 10 },
-  { g: 'beilen', abbr: 'MP', name: 'Militair Pistool', target: 'mp_gk', cal: 'Schotmaat .459 (11,66 mm)', shots: 24, sheets: 3 },
-  { g: 'beilen', abbr: 'SPL', name: 'Service Pistol / Licht', target: 'sp_kk', cal: '.22 LR', shots: 24, sheets: 2 },
-  { g: 'beilen', abbr: 'SPZ', name: 'Service Pistol / Zwaar', target: 'mp_gk', cal: 'Schotmaat .459 (11,66 mm)', shots: 24, sheets: 2 },
+  { g: 'beilen', abbr: 'DSR', name: 'DSR / Dynamic Service Rifle', target: 'woerden', cal: '.223 / 5.56', shots: 10, w: 'rifle', dist: 100 },
+  { g: 'beilen', abbr: 'DB', name: 'Dynamisch Beilen / Action Shooting', target: 'issf25p', cal: '9mm', shots: 10, w: 'pistol' },
+  { g: 'beilen', abbr: 'GKG', name: 'Groot Kaliber Geweer', target: 'woerden', cal: '7.62 / .308', shots: 10, w: 'rifle', dist: 100 },
+  { g: 'beilen', abbr: 'GKG-AR', name: 'Groot Kaliber Geweer AR-15', target: 'woerden', cal: '.223 / 5.56', shots: 10, w: 'rifle', dist: 100 },
+  { g: 'beilen', abbr: 'GKP', name: 'Groot Kaliber Pistool / Revolver', target: 'issf25p', cal: '9mm', shots: 10, w: 'pistol', dist: 25 },
+  { g: 'beilen', abbr: 'KKG', name: 'Klein Kaliber Geweer', target: 'issf50g', cal: '.22 LR', shots: 10, w: 'rifle', dist: 50 },
+  { g: 'beilen', abbr: 'KKPG', name: 'Klein Kaliber Precisie Geweer', target: 'issf50g', cal: '.22 LR', shots: 10, w: 'rifle', dist: 50 },
+  { g: 'beilen', abbr: 'KKK', name: 'Klein Kaliber Karabijn', target: 'kkk12', cal: '.22 LR', shots: 10, w: 'rifle', dist: 12 },
+  { g: 'beilen', abbr: 'KKP', name: 'Klein Kaliber Pistool / Revolver', target: 'issf10lp', cal: '.22 LR', shots: 10, w: 'pistol', dist: 10 },
+  { g: 'beilen', abbr: 'LT', name: 'Legacy and Trapper (Lever Action)', target: 'woerden', cal: '.38 / .357', shots: 10, w: 'rifle' },
+  { g: 'beilen', abbr: 'MP', name: 'Militair Pistool', target: 'mp_gk', cal: 'Schotmaat .459 (11,66 mm)', shots: 24, sheets: 3, w: 'pistol', dist: 25 },
+  { g: 'beilen', abbr: 'SPL', name: 'Service Pistol / Licht', target: 'sp_kk', cal: '.22 LR', shots: 24, sheets: 2, w: 'pistol', dist: 25 },
+  { g: 'beilen', abbr: 'SPZ', name: 'Service Pistol / Zwaar', target: 'mp_gk', cal: 'Schotmaat .459 (11,66 mm)', shots: 24, sheets: 2, w: 'pistol', dist: 25 },
   // --- KNSA Schiet- en Wedstrijdreglement ---
-  { g: 'knsa', abbr: 'LG10', name: 'Luchtgeweer 10m', target: 'issf10lg', cal: '4.5mm (lucht)', shots: 10 },
-  { g: 'knsa', abbr: 'LP10', name: 'Luchtpistool 10m', target: 'issf10lp', cal: '4.5mm (lucht)', shots: 10 },
-  { g: 'knsa', abbr: 'KKG50', name: 'KK Geweer / Karabijn 50m', target: 'issf50g', cal: '.22 LR', shots: 10 },
-  { g: 'knsa', abbr: 'KKG100', name: 'KK Geweer / Karabijn 100m (Woerden)', target: 'woerden', cal: '.22 LR', shots: 10 },
-  { g: 'knsa', abbr: 'KKG12', name: 'KK Geweer / Karabijn 12m', target: 'knsa12kk', cal: '.22 LR', shots: 10 },
-  { g: 'knsa', abbr: 'GKG100', name: 'Groot Kaliber Geweer 100m (Woerden)', target: 'woerden', cal: '7.62 / .308', shots: 10 },
-  { g: 'knsa', abbr: 'BDS100', name: 'BDS 100m Geweer (Z1)', target: 'bds1', cal: '.223 / 5.56', shots: 10 },
-  { g: 'knsa', abbr: 'GKG300', name: 'Groot Kaliber Geweer 300m', target: 'issf300g', cal: '7.62 / .308', shots: 10 },
-  { g: 'knsa', abbr: 'PG300', name: 'Precisie Geweer 300m (PG300)', target: 'pg300', cal: '7.62 / .308', shots: 10 },
-  { g: 'knsa', abbr: 'PG100', name: 'Precisie Geweer 100m (PG100)', target: 'pg100', cal: '.22 LR', shots: 10 },
-  { g: 'knsa', abbr: 'KKP10', name: 'Klein kaliber pistool 10m', target: 'issf10lp', cal: '.22 LR', shots: 10 },
-  { g: 'knsa', abbr: 'VP50', name: 'Vrij pistool 50m', target: 'issf25p', cal: '.22 LR', shots: 10 },
-  { g: 'knsa', abbr: 'STP25', name: 'Standaard pistool 25m', target: 'issf25p', cal: '.22 LR', shots: 10 },
-  { g: 'knsa', abbr: 'SPTL', name: 'Sportpistool Licht 25m (precisie)', target: 'issf25p', cal: '.22 LR', shots: 10 },
-  { g: 'knsa', abbr: 'SPTZ', name: 'Sportpistool Zwaar 25m (precisie)', target: 'issf25p', cal: 'Schotmaat .38 (9,65 mm)', shots: 10 },
-  { g: 'knsa', abbr: 'DUEL', name: 'Sportpistool 25m duel / Snelvuur', target: 'issf25rf', cal: '.22 LR', shots: 10 },
-  { g: 'knsa', abbr: 'MKL', name: 'Meesterkaart Licht 25m', target: 'issf25p', cal: '.22 LR', shots: 10 },
-  { g: 'knsa', abbr: 'MKZ', name: 'Meesterkaart Zwaar 25m', target: 'issf25p', cal: 'Schotmaat .38 (9,65 mm)', shots: 10 },
-  { g: 'knsa', abbr: 'MP-K', name: 'Militair Pistool (KNSA)', target: 'mp_gk', cal: 'Schotmaat .459 (11,66 mm)', shots: 24, sheets: 3 },
-  { g: 'knsa', abbr: 'SPKK', name: 'Service Pistol Klein Kaliber', target: 'sp_kk', cal: '.22 LR', shots: 24, sheets: 2 },
-  { g: 'knsa', abbr: 'SPGK', name: 'Service Pistol Groot Kaliber', target: 'mp_gk', cal: 'Schotmaat .459 (11,66 mm)', shots: 24, sheets: 2 },
-  { g: 'knsa', abbr: 'AS', name: 'Action Shooting 10m', target: 'issf25p', cal: '9mm', shots: 13 },
-  { g: 'knsa', abbr: 'HIST', name: 'Historische wapens (ISSF 50m pistoolschijf)', target: 'issf25p', cal: '.45 ACP', shots: 10 },
+  { g: 'knsa', abbr: 'LG10', name: 'Luchtgeweer 10m', target: 'issf10lg', cal: '4.5mm (lucht)', shots: 10, w: 'rifle', dist: 10 },
+  { g: 'knsa', abbr: 'LP10', name: 'Luchtpistool 10m', target: 'issf10lp', cal: '4.5mm (lucht)', shots: 10, w: 'pistol', dist: 10 },
+  { g: 'knsa', abbr: 'KKG50', name: 'KK Geweer / Karabijn 50m', target: 'issf50g', cal: '.22 LR', shots: 10, w: 'rifle', dist: 50 },
+  { g: 'knsa', abbr: 'KKG100', name: 'KK Geweer / Karabijn 100m (Woerden)', target: 'woerden', cal: '.22 LR', shots: 10, w: 'rifle', dist: 100 },
+  { g: 'knsa', abbr: 'KKG12', name: 'KK Geweer 12m (KKG-schijf)', target: 'knsa12kk', cal: '.22 LR', shots: 10, w: 'rifle', dist: 12 },
+  { g: 'knsa', abbr: 'KKK12', name: 'KK Karabijn 12m (KKK-schijf)', target: 'kkk12', cal: '.22 LR', shots: 10, w: 'rifle', dist: 12 },
+  { g: 'knsa', abbr: 'KKP25', name: 'Klein kaliber pistool 25m', target: 'kkp25', cal: '.22 LR', shots: 10, w: 'pistol', dist: 25 },
+  { g: 'knsa', abbr: 'GKP25', name: 'Grootkaliber pistool 25m', target: 'gkp25', cal: '9mm', shots: 10, w: 'pistol', dist: 25 },
+  { g: 'knsa', abbr: 'GKG100', name: 'Groot Kaliber Geweer 100m (Woerden)', target: 'woerden', cal: '7.62 / .308', shots: 10, w: 'rifle', dist: 100 },
+  { g: 'knsa', abbr: 'BDS100', name: 'BDS 100m Geweer (Z1)', target: 'bds1', cal: '.223 / 5.56', shots: 10, w: 'rifle', dist: 100 },
+  { g: 'knsa', abbr: 'GKG300', name: 'Groot Kaliber Geweer 300m', target: 'issf300g', cal: '7.62 / .308', shots: 10, w: 'rifle', dist: 300 },
+  { g: 'knsa', abbr: 'PG300', name: 'Precisie Geweer 300m (PG300)', target: 'pg300', cal: '7.62 / .308', shots: 10, w: 'rifle', dist: 300 },
+  { g: 'knsa', abbr: 'PG100', name: 'Precisie Geweer 100m (PG100)', target: 'pg100', cal: '.22 LR', shots: 10, w: 'rifle', dist: 100 },
+  { g: 'knsa', abbr: 'KKP10', name: 'Klein kaliber pistool 10m', target: 'kkp10', cal: '.22 LR', shots: 10, w: 'pistol', dist: 10 },
+  { g: 'knsa', abbr: 'VP50', name: 'Vrij pistool 50m', target: 'issf25p', cal: '.22 LR', shots: 10, w: 'pistol', dist: 50 },
+  { g: 'knsa', abbr: 'STP25', name: 'Standaard pistool 25m', target: 'issf25p', cal: '.22 LR', shots: 10, w: 'pistol', dist: 25 },
+  { g: 'knsa', abbr: 'SPTL', name: 'Sportpistool Licht 25m (precisie)', target: 'issf25p', cal: '.22 LR', shots: 10, w: 'pistol', dist: 25 },
+  { g: 'knsa', abbr: 'SPTZ', name: 'Sportpistool Zwaar 25m (precisie)', target: 'issf25p', cal: 'Schotmaat .38 (9,65 mm)', shots: 10, w: 'pistol', dist: 25 },
+  { g: 'knsa', abbr: 'DUEL', name: 'Sportpistool 25m duel / Snelvuur', target: 'issf25rf', cal: '.22 LR', shots: 10, w: 'pistol', dist: 25 },
+  { g: 'knsa', abbr: 'MKL', name: 'Meesterkaart Licht 25m', target: 'issf25p', cal: '.22 LR', shots: 10, w: 'pistol', dist: 25 },
+  { g: 'knsa', abbr: 'MKZ', name: 'Meesterkaart Zwaar 25m', target: 'issf25p', cal: 'Schotmaat .38 (9,65 mm)', shots: 10, w: 'pistol', dist: 25 },
+  { g: 'knsa', abbr: 'MP-K', name: 'Militair Pistool (KNSA)', target: 'mp_gk', cal: 'Schotmaat .459 (11,66 mm)', shots: 24, sheets: 3, w: 'pistol', dist: 25 },
+  { g: 'knsa', abbr: 'SPKK', name: 'Service Pistol Klein Kaliber', target: 'sp_kk', cal: '.22 LR', shots: 24, sheets: 2, w: 'pistol', dist: 25 },
+  { g: 'knsa', abbr: 'SPGK', name: 'Service Pistol Groot Kaliber', target: 'mp_gk', cal: 'Schotmaat .459 (11,66 mm)', shots: 24, sheets: 2, w: 'pistol', dist: 25 },
+  { g: 'knsa', abbr: 'AS', name: 'Action Shooting 10m', target: 'issf25p', cal: '9mm', shots: 13, w: 'pistol', dist: 10 },
+  { g: 'knsa', abbr: 'HIST', name: 'Historische wapens (ISSF 50m pistoolschijf)', target: 'issf25p', cal: '.45 ACP', shots: 10, w: 'pistol' },
 ];
 export const DISC_GROUPS = { beilen: 'Interne competitie SV Beilen', knsa: 'KNSA wedstrijdreglement' };
 
@@ -87,7 +97,18 @@ export const blackR = t => (t.black || t.d[t.d.length - 1]) / 2;
 // 1 eenheid in de beeldgeometrie (geom.M) = unitMm(t) millimeter
 export const unitMm = t => t.kind === 'oval' ? t.r0 * 5 : blackR(t);
 // halve breedte/hoogte van het te tekenen gebied
-export const extent = t => t.kind === 'oval' ? { hw: t.w / 2 + 12, hh: t.h / 2 + 12 } : { hw: outerR(t), hh: outerR(t) };
+export const bullsOf = t => t.bulls || [[0, 0]];
+// dichtstbijzijnde visueel (5-visuelskaarten) en positie ten opzichte daarvan
+export function localOf(t, x, y) {
+  let b = bullsOf(t)[0];
+  if (t.bulls) for (const c of t.bulls) if (Math.hypot(x - c[0], y - c[1]) < Math.hypot(x - b[0], y - b[1])) b = c;
+  return { x: x - b[0], y: y - b[1], b };
+}
+export const extent = t => {
+  if (t.kind === 'oval') return { hw: t.w / 2 + 12, hh: t.h / 2 + 12 };
+  const R = outerR(t) + (t.bulls ? 10 : 0);
+  return { hw: Math.max(...bullsOf(t).map(b => Math.abs(b[0]))) + R, hh: Math.max(...bullsOf(t).map(b => Math.abs(b[1]))) + R };
+};
 export const ovalDistance = (t, f, x, y) => ovalDist(t, f, x, y);
 // plekken van de ringcijfers (mm), om cijfers niet als kogelgat te tellen
 export function digitSpots(t) {
@@ -123,6 +144,7 @@ export function scoreShot(t, x, y, calMm) {
     if (!inCard) score = 0;
     return { score, inner: false, dec: score, dist: Math.hypot(x, y) };
   }
+  if (t.bulls) { const l = localOf(t, x, y); x = l.x; y = l.y; }
   const e = Math.hypot(x, y) - g;
   for (let k = 10; k >= lowRing(t); k--) if (e <= ringDia(t, k) / 2) { score = k; break; }
   const inner = t.inner > 0 && e <= t.inner / 2;
@@ -132,7 +154,7 @@ export function scoreShot(t, x, y, calMm) {
     const tenths = Math.floor((outer - e) / band * 10);
     dec = score + Math.min(9, Math.max(0, tenths)) / 10;
   }
-  return { score, inner, dec: Math.round(dec * 10) / 10, dist: Math.hypot(x, y) };
+  return { score, inner, dec: Math.round(dec * 10) / 10, dist: Math.hypot(x, y) }; // dist: afstand tot het (dichtstbijzijnde) midden
 }
 
 // afstand (mm) tot de dichtstbijzijnde scoregrens; gebruikt voor "twijfel op de lijn"
@@ -140,6 +162,7 @@ export function borderDistance(t, x, y, calMm) {
   const g = calMm / 2;
   let best = Infinity;
   if (t.kind === 'oval') { for (let f = 1; f <= 5; f++) best = Math.min(best, Math.abs(ovalDist(t, f, x, y) - g)); return best; }
+  if (t.bulls) { const l = localOf(t, x, y); x = l.x; y = l.y; }
   const e = Math.hypot(x, y) - g;
   for (let k = 10; k >= lowRing(t); k--) best = Math.min(best, Math.abs(e - ringDia(t, k) / 2));
   return best;
@@ -168,3 +191,6 @@ export function competition(cards, need = 12) {
   const lowest = counting.length >= need ? counting[counting.length - 1].total : null;
   return { counting, ids, avg, sum, count: cards.length, missing: Math.max(0, need - cards.length), lowest };
 }
+
+// naam van kaart i van n kaarten per discipline (Service Pistol: links/rechts, Militair Pistool: links/midden/rechts)
+export const sheetName = (i, n) => n === 2 ? ['Kaart Links', 'Kaart Rechts'][i] : n === 3 ? ['Kaart Links', 'Kaart Midden', 'Kaart Rechts'][i] : `Kaart ${i + 1}`;

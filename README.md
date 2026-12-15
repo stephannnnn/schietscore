@@ -6,7 +6,8 @@ de score te tellen en de stand in de interne competitie van SV Beilen bij te hou
 - `js/detect.js` – beeldherkenning: zwart richtvlak (rond of rechthoekig) + perspectief, kaarttype via ringprofiel of vorm, kogelgaten (licht én donker, overlappende gaten splitsen, ringcijfers negeren, twijfelgevallen)
 - `js/targets.js` – schijfmaten uit het KNSA wedstrijdreglement (ISSF-kaarten, Woerden, BDS, KNSA 12m KK, precisie-/politiekaarten, Militair Pistool / Service Pistol ovaal), disciplines van SV Beilen en de KNSA, scoretelling met schotmaat, competitieberekening
 - Militair Pistool (3 schijven) en Service Pistol licht/zwaar (2 schijven): per kaart worden meerdere schijven gescand; overtollige treffers (de hoogste) tellen niet mee.
-- `js/app.js` – schermen: Mappen, Kaarten, Kaart, Bewerken, Competitie, Schijven, Instellingen, Help
+- `js/advies.js` – schotbeeldanalyse en advies (pistol/rifle correction charts)
+- `js/app.js` – schermen: Disciplines, Analyse, Heatmap, Kaarten, Kaart, Bewerken, Competitie, Schijven, Instellingen, Help
 - Gegevens blijven lokaal op de telefoon (IndexedDB); back-up via Instellingen.
 
 ## Installeren

@@ -2,7 +2,7 @@
 // 1. zwart richtvlak vinden: rond (ellips door perspectief) of rechthoek (Militair/Service Pistol)
 // 2. kaarttype herkennen via het radiale ringprofiel / de verhouding van de rechthoek
 // 3. kogelgaten zoeken: lichter of donkerder dan de bedrukking, ringcijfers en lijnen overslaan
-import { TARGETS, ringDia, outerR, unitMm, lowRing, scoreShot, borderDistance, borderTol, digitSpots, ovalDistance } from './targets.js';
+import { TARGETS, ringDia, outerR, unitMm, lowRing, scoreShot, borderDistance, borderTol, digitSpots, ovalDistance, bullsOf } from './targets.js';
 
 const MAXDIM = 1400;
 
@@ -559,7 +559,7 @@ function findHoles(img, geom, t, calMm, phase = 0, expected = 10) {
   const U = unitMm(t), pxPerMm = geom.rPx / U, holeR = Math.max(2, calMm / 2 * pxPerMm);
   const oval = t.kind === 'oval';
   const inBlack = oval ? () => true : (x, y) => Math.hypot(x, y) < U;
-  const inSearch = oval ? (x, y) => Math.abs(x) < t.w / 2 - 1 && Math.abs(y) < t.h / 2 - 1 && ovalDistance(t, 5, x, y) < 12 : (x, y) => Math.hypot(x, y) < outerR(t) + 2;
+  const inSearch = oval ? (x, y) => Math.abs(x) < t.w / 2 - 1 && Math.abs(y) < t.h / 2 - 1 && ovalDistance(t, 5, x, y) < 12 : (x, y) => Math.hypot(x, y) < outerR(t) + calMm / 2;
   const mmOf = (px, py) => { const [u, v] = geom.toU(px, py); return [u * U, v * U]; };
   const pxOf = (x, y) => geom.toPx(x / U, y / U);
   // referenties: zwart (Lb) en karton/rand (Lp, Wp = min-kanaal)
@@ -688,10 +688,84 @@ function findHoles(img, geom, t, calMm, phase = 0, expected = 10) {
     if (c.odd) conf *= 0.5;
     for (const [px, py] of centers) {
       const [x, y] = mmOf(px, py);
+      if (!oval && !inBlack(x, y)) conf *= 0.92;
       shots.push({ x, y, conf, merged: k > 1, area: c.n, digit: c.digit });
     }
   }
   return { shots, refs: { Lb, Lp, Wp } };
+}
+
+// Kaart met 5 visuelen (KKK / KKG 12 meter). Elk visueel krijgt een eigen ellips (perspectief) en wordt apart doorzocht.
+// De schoten komen terug in kaartcoördinaten (mm), met de visuelen op hun vaste plek; de kaart mag gedraaid zijn.
+function injections(n, k) { // alle manieren om k gevonden visuelen aan n vaste plekken te koppelen
+  const out = [];
+  const rec = (acc, used) => {
+    if (acc.length === k) { out.push(acc.slice()); return; }
+    for (let j = 0; j < n; j++) if (!used[j]) { used[j] = 1; acc.push(j); rec(acc, used); acc.pop(); used[j] = 0; }
+  };
+  rec([], []);
+  return out;
+}
+
+// gelijkvormigheidstransformatie (schaal + draaiing + verschuiving) van vaste plekken N naar gevonden punten P, als complex getal
+function similarity(N, P) {
+  const k = N.length;
+  const mn = [N.reduce((a, n) => a + n[0], 0) / k, N.reduce((a, n) => a + n[1], 0) / k];
+  const mp = [P.reduce((a, p) => a + p[0], 0) / k, P.reduce((a, p) => a + p[1], 0) / k];
+  let re = 0, im = 0, nn = 0;
+  for (let i = 0; i < k; i++) {
+    const nx = N[i][0] - mn[0], ny = N[i][1] - mn[1], px = P[i][0] - mp[0], py = P[i][1] - mp[1];
+    re += nx * px + ny * py; im += nx * py - ny * px; nn += nx * nx + ny * ny;
+  }
+  const ar = re / nn, ai = im / nn;
+  let res = 0;
+  for (let i = 0; i < k; i++) {
+    const nx = N[i][0] - mn[0], ny = N[i][1] - mn[1], px = P[i][0] - mp[0], py = P[i][1] - mp[1];
+    const ex = ar * nx - ai * ny - px, ey = ai * nx + ar * ny - py;
+    res += ex * ex + ey * ey;
+  }
+  return { scale: Math.hypot(ar, ai), phi: Math.atan2(ai, ar), res, nn };
+}
+
+function analyzeMulti(img, g, shapes, main, mainGeom, target, cal, per, ranking, confident, progress) {
+  const { width: w, height: h } = img;
+  const cluster = shapes.filter(s => s.kind === 'round' && s.n > main.n * 0.6 && s.n < main.n * 1.6).slice(0, 5);
+  if (cluster.length < 3) return null; // te weinig visuelen: gewone enkele schijf
+  const U = unitMm(target), nominal = bullsOf(target);
+  const geoms = cluster.map(s => refineEllipse(g, w, h, s.pts, s.t));
+  const centres = geoms.map(gm => [gm.cx, gm.cy]);
+  const expScale = mainGeom.rPx / U;
+  // beste koppeling aan de vaste plekken: kleinste restfout, schaal moet kloppen met de maat van de visuelen
+  let best = null;
+  for (const inj of injections(nominal.length, cluster.length)) {
+    const fit = similarity(inj.map(j => nominal[j]), centres);
+    const cost = fit.res + fit.nn * (fit.scale - expScale) ** 2 * 2;
+    if (!best || cost < best.cost) best = { inj, fit, cost };
+  }
+  const { inj, fit } = best;
+  const cs = Math.cos(fit.phi), sn = Math.sin(fit.phi);
+  const raw = [], mult = [], info = {};
+  cluster.forEach((s, i) => {
+    progress(`Kogelgaten zoeken (visueel ${i + 1} van ${cluster.length})…`, 0.5 + 0.4 * i / cluster.length);
+    const gm = geoms[i], b = nominal[inj[i]];
+    const phase = digitPhase(g, w, h, gm, target);
+    const { shots } = findHoles(img, gm, target, cal, phase, per);
+    for (const sh of shots) { // beeldmm -> kaart-mm: terugdraaien met -phi
+      const x = sh.x * cs + sh.y * sn, y = sh.y * cs - sh.x * sn;
+      raw.push({ ...sh, x: b[0] + x, y: b[1] + y, sh: 0 });
+    }
+    // lineaire afbeelding pixel -> kaart-mm voor de fotoweergave
+    const [m0, m1, m2] = gm.M;
+    const A = [U * (cs * m0 + sn * m1), U * (cs * m1 + sn * m2), U * (-sn * m0 + cs * m1), U * (-sn * m1 + cs * m2)];
+    mult.push({ cx: gm.cx, cy: gm.cy, A, ox: b[0], oy: b[1] });
+  });
+  const shots = finalizeShots(raw, target, cal, per, info);
+  const geom = { multi: mult, U };
+  return {
+    ok: true, kind: 'round', target: target.id, geom, sheets: [{ geom, canvas: null }],
+    ranking: ranking.map(r => ({ id: r.t.id, score: Math.round(r.score * 100) / 100 })),
+    targetConfident: confident, shots, width: w, height: h, dropped: info.dropped, visuals: cluster.length,
+  };
 }
 
 const pick = (targets, id) => targets.find(t => t.id === id);
@@ -724,10 +798,15 @@ export async function analyze(img, opts = {}, progress = () => {}) {
     const per = opts.perSheet || opts.expected || 10;
     const { shots: raw, refs } = findHoles(img, geom, target, cal, phase, per);
     progress('Score berekenen…', 0.9); await tick();
-    const shots = finalizeShots(raw.map(s => ({ ...s, sh: 0 })), target, cal, per);
+    if (target.bulls) { // kaart met 5 visuelen
+      const multi = analyzeMulti(img, g, shapes, main, geom, target, cal, per, ranking, confident, progress);
+      if (multi) return multi;
+    }
+    const info = {};
+    const shots = finalizeShots(raw.map(s => ({ ...s, sh: 0 })), target, cal, per, info);
     const gm = { cx: geom.cx, cy: geom.cy, M: geom.M, U: unitMm(target) };
     return {
-      ok: true, kind: 'round', target: target.id, geom: gm, sheets: [{ geom: gm, canvas: null }],
+      ok: true, kind: 'round', target: target.id, geom: gm, sheets: [{ geom: gm, canvas: null }], dropped: info.dropped,
       ranking: ranking.map(r => ({ id: r.t.id, score: Math.round(r.score * 100) / 100 })),
       targetConfident: confident, shots, refs, width: w, height: h,
     };
@@ -754,7 +833,7 @@ export async function analyze(img, opts = {}, progress = () => {}) {
   let target = ranking[0].t;
   const confident = ranking.length < 2 || ranking[1].d - ranking[0].d > 0.06;
   if (forced && forced.kind === 'oval') target = forced;
-  const sheets = [], raw = [];
+  const sheets = [], raw = [], info = {};
   const per = opts.perSheet || Math.round((opts.expected || 10) / quads.length);
   for (let si = 0; si < quads.length; si++) {
     progress(`Kogelgaten zoeken${quads.length > 1 ? ` (schijf ${si + 1})` : ''}…`, 0.5 + 0.4 * si / quads.length); await tick();
@@ -770,7 +849,7 @@ export async function analyze(img, opts = {}, progress = () => {}) {
     const U = unitMm(target);
     const geom = makeGeom(rc.canvas.width / 2 + fit.dx * sc, rc.canvas.height / 2 + fit.dy * sc, [1 / (sc * fit.s * U), 0, 1 / (sc * fit.sy * U)]);
     const { shots } = findHoles(rc.img, geom, target, cal, 0, per);
-    raw.push(...finalizeShots(shots.map(s => ({ ...s, sh: sheets.length })), target, cal, per));
+    raw.push(...finalizeShots(shots.map(s => ({ ...s, sh: sheets.length })), target, cal, per, info));
     sheets.push({ geom: { cx: geom.cx, cy: geom.cy, M: geom.M, U }, canvas: rc.canvas, fit });
   }
   if (!sheets.length) return { ok: false, error: 'De kaart kon niet worden rechtgetrokken.' };
@@ -779,17 +858,20 @@ export async function analyze(img, opts = {}, progress = () => {}) {
   return {
     ok: true, kind: 'oval', target: target.id, geom: sheets[0].geom, sheets,
     ranking: ranking.map(r => ({ id: r.t.id, score: Math.round((1 - r.d) * 100) / 100 })),
-    targetConfident: confident, shots, width: w, height: h,
+    targetConfident: confident, shots, width: w, height: h, dropped: info.dropped,
   };
 }
 
-export function finalizeShots(raw, t, cal, expected) {
+// Nooit meer gaten markeren dan er schoten op de kaart mogen: de meest betrouwbare blijven over.
+// info.dropped telt de genegeerde kandidaten.
+export function finalizeShots(raw, t, cal, expected, info = {}) {
   const sorted = [...raw].sort((a, b) => b.conf - a.conf);
-  return sorted.map((s, i) => {
+  const keep = sorted.slice(0, Math.max(1, expected));
+  info.dropped = (info.dropped || 0) + sorted.slice(keep.length).filter(x => x.conf >= 0.5 && !x.digit).length;
+  return keep.map(s => {
     const reasons = [];
     if (s.digit) reasons.push('mogelijk een ringcijfer');
     else if (s.conf < 0.55) reasons.push(s.merged ? 'overlappende gaten' : 'onduidelijk gat');
-    if (i >= expected) reasons.push('meer gaten dan schoten');
     if (borderDistance(t, s.x, s.y, cal) < borderTol(t)) reasons.push('op de lijn');
     return { x: s.x, y: s.y, sh: s.sh || 0, doubt: reasons.length ? reasons.join(', ') : '', src: 'auto', ...scoreShot(t, s.x, s.y, cal) };
   });

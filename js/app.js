@@ -1,6 +1,7 @@
-import { TARGETS, DISCIPLINES, DISC_GROUPS, CALIBERS, scoreShot, groupStats, competition, ringDia, lowRing } from './targets.js';
+import { TARGETS, DISCIPLINES, DISC_GROUPS, CALIBERS, scoreShot, groupStats, competition, ringDia, lowRing, sheetName, extent } from './targets.js';
+import { analyse, advies, SECTORS, PISTOOL, GEWEER } from './advies.js';
 import { loadImage, analyze } from './detect.js';
-import { drawScene, fitView, targetThumb } from './render.js';
+import { drawScene, drawTarget, drawHeat, fitView, targetThumb } from './render.js';
 import { db, uid } from './db.js';
 
 // ---------- hulpjes ----------
@@ -33,7 +34,7 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 const fdate = s => s ? s.split('-').reverse().join('-') : '';
 
 // ---------- instellingen & schijven ----------
-let settings = { decimals: false, need: 12 };
+let settings = { decimals: false, need: 12, left: false };
 let targetOverrides = [];
 // oude opslag (ten/step/rings) omzetten naar een lijst ringdiameters
 const migrateT = o => (o.d || o.kind === 'oval' || !o.ten) ? o : { ...o, kind: 'round', d: Array.from({ length: Math.max(1, Math.min(10, o.rings || 10)) }, (_, i) => +(o.ten + i * o.step).toFixed(2)) };
@@ -114,7 +115,7 @@ function bar(title, left = 'menu', right = '', sub = '') {
 function fab(icon, act, label) { $('#fabs').innerHTML = icon ? `<button class="fab" data-act="${act}" aria-label="${label}">${ic(icon)}</button>` : ''; }
 const view = () => $('#view');
 
-const NAV = [['home', 'folder', 'Mappen'], ['comp', 'trophy', 'Competitie'], ['targets', 'target', 'Schijven'], ['settings', 'gear', 'Instellingen'], ['help', 'help', 'Help']];
+const NAV = [['home', 'folder', 'Disciplines'], ['comp', 'trophy', 'Competitie'], ['targets', 'target', 'Schijven'], ['settings', 'gear', 'Instellingen'], ['help', 'help', 'Help']];
 function renderNav(cur) {
   $('#nav').innerHTML = `<div class="brand"><img src="icons/icon.svg" alt="">Schijfscan</div>`
     + NAV.map(([v, i, l]) => `<a href="#" data-nav="${v}" class="${cur === v ? 'cur' : ''}">${ic(i)}${l}</a>`).join('');
@@ -150,7 +151,7 @@ document.addEventListener('click', async e => {
   cur?.handlers?.[act]?.(a, e);
 });
 
-// ---------- views: mappen ----------
+// ---------- views: disciplines ----------
 async function loadAll() {
   const [folders, cards] = await Promise.all([db.all('folders'), db.all('cards')]);
   return { folders: folders.sort((a, b) => (a.order ?? a.created) - (b.order ?? b.created)), cards };
@@ -178,21 +179,21 @@ const overSheets = (shots, f) => nSheets(f) < 2 ? [] : [...new Set(shots.map(s =
 const discOptions = sel => Object.entries(DISC_GROUPS).map(([g, l]) => `<optgroup label="${esc(l)}">${DISCIPLINES.filter(d => d.g === g).map(d => `<option value="${d.abbr}" ${d.abbr === sel ? 'selected' : ''}>${esc(d.name)} (${d.abbr})</option>`).join('')}</optgroup>`).join('');
 
 VIEWS.home = async (p, cur) => {
-  bar('Mappen', 'menu', ib('trophy', 'comp', 'Competitie') + ib('camera', 'scan', 'Scan kaart'));
+  bar('Disciplines', 'menu', ib('trophy', 'comp', 'Competitie') + ib('camera', 'scan', 'Scan kaart'));
   const { folders, cards } = await loadAll();
   if (!folders.length) {
-    view().innerHTML = `<div class="empty"><b>Nog geen mappen</b>Maak per discipline (en wapen) een map aan. Tik op de oranje knop.<br><br>
-      <button class="btn pri" data-act="add">${ic('plus')}Map toevoegen</button></div>`;
+    view().innerHTML = `<div class="empty"><b>Nog geen disciplines</b>Voeg per discipline (en wapen) een discipline toe. Tik op de oranje knop.<br><br>
+      <button class="btn pri" data-act="add">${ic('plus')}Discipline toevoegen</button></div>`;
   } else {
     view().innerHTML = folders.map(f => {
       const t = tgt(f.target), n = cards.filter(c => c.folderId === f.id).length;
       return `<div class="row" data-act="open" data-id="${esc(f.id)}"><img class="thumb" alt="" src="${targetThumb(t)}">
         <div class="txt"><div class="t1">${esc(folderTitle(f))}</div><div class="t2">${esc(f.weapon || '')}</div>
         <div class="t3">${esc(f.cal)} | ${esc(t.name)} · ${n} kaart${n === 1 ? '' : 'en'}</div></div>
-        <button class="ib" data-act="editf" data-id="${esc(f.id)}" aria-label="Map bewerken">${ic('info')}</button></div>`;
+        <button class="ib" data-act="editf" data-id="${esc(f.id)}" aria-label="Discipline bewerken">${ic('info')}</button></div>`;
     }).join('');
   }
-  fab('plus', 'add', 'Map toevoegen');
+  fab('plus', 'add', 'Discipline toevoegen');
   cur.handlers = {
     add: () => go('folderEdit', {}),
     open: a => go('folder', { id: a.dataset.id }),
@@ -204,7 +205,7 @@ VIEWS.home = async (p, cur) => {
 
 VIEWS.folderEdit = async (p, cur) => {
   const f = p.id ? await db.get('folders', p.id) : { id: uid(), disc: 'KKP', weapon: '', cal: '.22 LR', calMm: 5.6, target: 'issf10lp', shots: 10, sheets: 1, created: Date.now() };
-  bar(p.id ? 'Map bewerken' : 'Nieuwe map', 'back', ib('check', 'save', 'Opslaan'));
+  bar(p.id ? 'Discipline bewerken' : 'Nieuwe discipline', 'back', ib('check', 'save', 'Opslaan'));
   const tl = targets();
   view().innerHTML = `<div class="sec">
     <label class="f" for="fd">Discipline (interne competitie)</label>
@@ -217,7 +218,7 @@ VIEWS.folderEdit = async (p, cur) => {
     <select class="f" id="ft">${tl.map(t => `<option value="${t.id}" ${t.id === f.target ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
     <div class="grid2"><div><label class="f" for="fs">Schoten per kaart</label><input class="f" id="fs" type="number" min="1" max="60" value="${f.shots}"></div>
     <div><label class="f" for="fh">Schijven per kaart</label><input class="f" id="fh" type="number" min="1" max="3" value="${nSheets(f)}"></div></div>
-    ${p.id ? `<br><br><button class="btn red" data-act="del">${ic('del')}Map verwijderen</button>` : ''}
+    ${p.id ? `<br><br><button class="btn red" data-act="del">${ic('del')}Discipline verwijderen</button>` : ''}
   </div>`;
   $('#fd').onchange = () => { const d = discOf($('#fd').value); if (d.target) $('#ft').value = d.target; if (d.shots) { $('#fs').value = d.shots; $('#fh').value = d.sheets || 1; } const c = CALIBERS.find(c => c.label === d.cal); if (c) { $('#fc').value = c.label; $('#fm').value = c.mm; } };
   $('#fc').onchange = () => { const c = CALIBERS.find(c => c.label === $('#fc').value); if (c) $('#fm').value = c.mm; };
@@ -231,7 +232,7 @@ VIEWS.folderEdit = async (p, cur) => {
     },
     del: async () => {
       const cards = await db.byFolder(f.id);
-      if (await ask('Map verwijderen?', `Deze map en ${cards.length} kaart(en) worden definitief verwijderd.`, [['Annuleer', ''], ['Verwijderen', 'ok', 'pri']]) !== 'ok') return;
+      if (await ask('Discipline verwijderen?', `Deze discipline en ${cards.length} kaart(en) worden definitief verwijderd.`, [['Annuleer', ''], ['Verwijderen', 'ok', 'pri']]) !== 'ok') return;
       for (const c of cards) { await db.del('cards', c.id); await delPhotos(c); }
       await db.del('folders', f.id);
       back();
@@ -239,7 +240,7 @@ VIEWS.folderEdit = async (p, cur) => {
   };
 };
 
-// ---------- view: kaarten in een map ----------
+// ---------- view: kaarten bij een discipline ----------
 VIEWS.folder = async (p, cur) => {
   const f = await db.get('folders', p.id);
   if (!f) return back();
@@ -302,8 +303,8 @@ VIEWS.card = async (p, cur) => {
   let html = '';
   const shs = sheetsOf(c);
   if (!c.manual) {
-    if (shs.length > 1) html += `<div class="tools"><span class="seg">${shs.map((_, i) => `<button data-act="sh" data-i="${i}" class="${i ? '' : 'on'}">Schijf ${i + 1}</button>`).join('')}</span></div>`;
-    html += `<canvas class="tgt" id="cv"></canvas>`;
+    if (shs.length > 1) html += `<div class="tools"><span class="seg">${shs.map((_, i) => `<button data-act="sh" data-i="${i}" class="${i ? '' : 'on'}">${sheetName(i, shs.length)}</button>`).join('')}</span></div>`;
+    html += `<canvas class="tgt ro" id="cv"></canvas>`;
     const g = groupStats(shots);
     if (g) html += `<div class="stats"><div>Windage: ${g.mx < 0 ? '←' : '→'} ${nl(Math.abs(g.mx), 1)} mm</div><div>Gem. straal: ${nl(g.meanR, 1)} mm</div>
       <div>Elevation: ${g.my > 0 ? '↓' : '↑'} ${nl(Math.abs(g.my), 1)} mm</div><div>Max. spreiding: ${nl(g.es, 1)} mm</div></div>`;
@@ -318,7 +319,7 @@ VIEWS.card = async (p, cur) => {
     ${c.manual ? '<p class="mute">Handmatig ingevoerde score.</p>' : ''}
     <label class="f"><input type="checkbox" id="cc" ${c.comp !== false ? 'checked' : ''}> Telt mee voor de interne competitie</label>
     <label class="f" for="cn">Notities</label><textarea class="f" id="cn" rows="2" placeholder="bijv. afgestempeld, baan 3">${esc(c.notes || '')}</textarea>
-    ${!c.manual && shots.length ? `<br><br><span class="seg"><button data-act="vT" class="on">Schijf</button><button data-act="vP">Foto</button></span>` : ''}
+    ${!c.manual && shots.length ? `<br><br><span class="seg"><button data-act="vT" class="on">Schijf</button><button data-act="vP">Foto</button></span> <button class="btn pri" data-act="ana">${ic('target')}Analyse &amp; advies</button>` : ''}
   </div>`;
   view().innerHTML = html;
   const save = async () => { c.comp = $('#cc').checked; c.notes = $('#cn').value.trim(); await db.put('cards', c); };
@@ -327,7 +328,7 @@ VIEWS.card = async (p, cur) => {
   let showPhoto = false, sheet = 0;
   const draw = () => {
     const cv = $('#cv'); if (!cv) return;
-    const W = cv.clientWidth, H = Math.round(t.kind === 'oval' ? Math.min(W * 1.5, innerHeight * 0.7) : W), dpr = devicePixelRatio || 1;
+    const W = cv.clientWidth, H = Math.round(Math.min(t.kind === 'oval' ? W * 1.5 : W, Math.max(300, innerHeight * 0.58))), dpr = devicePixelRatio || 1;
     cv.width = W * dpr; cv.height = H * dpr; cv.style.height = H + 'px';
     const photo = photos[sheet];
     drawScene(cv.getContext('2d'), W, H, fitView(t, W, H), { target: t, shots, sheet: shs.length > 1 ? sheet : null, cal: c.calMm || f?.calMm, photo, geom: shs[sheet]?.geom, showPhoto: showPhoto && photo, labels: false });
@@ -341,6 +342,7 @@ VIEWS.card = async (p, cur) => {
   if (!c.manual) fab('edit', 'edit', 'Bewerken');
   cur.handlers = {
     edit: () => go('edit', { id: c.id }),
+    ana: () => go('analyse', { id: c.id }),
     del: async () => {
       if (await ask('Kaart verwijderen?', 'Deze kaart wordt definitief verwijderd.', [['Annuleer', ''], ['Verwijderen', 'ok', 'pri']]) !== 'ok') return;
       await db.del('cards', c.id); await delPhotos(c); back();
@@ -415,9 +417,9 @@ async function startScan(folder, src) {
     const name = id => tgt(id).name;
     if (folder && tid !== folder.target) {
       const v = await choose('Welke kaart is dit?', [
-        { label: name(folder.target), sub: 'Kaart van deze map', value: folder.target, sel: true },
+        { label: name(folder.target), sub: 'Kaart van deze discipline', value: folder.target, sel: true },
         { label: name(tid), sub: 'Herkend op de foto', value: tid },
-      ], `<p class="mute">De herkende kaart wijkt af van de kaart die bij deze map hoort.</p>`);
+      ], `<p class="mute">De herkende kaart wijkt af van de kaart die bij deze discipline hoort.</p>`);
       if (!v) return;
       tid = v;
     } else if (!folder && !res.targetConfident) {
@@ -436,6 +438,7 @@ async function startScan(folder, src) {
     }
     pendingScan = { canvas, res: { ...res, target: tid }, folderId: folder.id };
     await db.put('kv', folder.id, 'lastFolder');
+    if (res.dropped > 0) await toastMsg('Meer gaten gevonden dan toegestaan', `Er zijn ${res.dropped} mogelijke gat(en) buiten de ${perSheet(folder)} toegestane schoten per kaart weggelaten (de minst zekere). Controleer de kaart en voeg zo nodig zelf een schot toe.`);
     go('edit', { scan: true });
   } catch (err) {
     pg.close();
@@ -450,9 +453,9 @@ async function pickFolder(tid) {
   let cands = tid ? folders.filter(f => f.target === tid) : folders;
   if (cands.length === 1) return cands[0];
   if (!cands.length) cands = folders;
-  const v = await choose(tid ? `Discipline voor ${tgt(tid).name}` : 'Kies map', [
+  const v = await choose(tid ? `Discipline voor ${tgt(tid).name}` : 'Kies discipline', [
     ...cands.map(f => ({ label: folderTitle(f), sub: [f.weapon, f.cal].filter(Boolean).join(' · '), value: f.id, sel: f.id === last })),
-    { label: '+ Nieuwe map', sub: 'Discipline toevoegen', value: '_new' },
+    { label: '+ Nieuwe discipline', sub: 'Discipline toevoegen', value: '_new' },
   ]);
   if (!v) return null;
   if (v === '_new') {
@@ -466,7 +469,7 @@ async function pickFolder(tid) {
     const cal = CALIBERS.find(c => c.label === d.cal) || CALIBERS[0];
     const nf = { id: uid(), disc: d.abbr, weapon: '', cal: cal.label, calMm: cal.mm, target: tid || d.target, shots: d.shots || 10, sheets: d.sheets || 1, created: Date.now() };
     await db.put('folders', nf);
-    await toastMsg('Map aangemaakt', `Nieuwe map: <b>${esc(folderTitle(nf))}</b>. Je kunt discipline, wapen en kaliber later aanpassen via de ⓘ-knop.`);
+    await toastMsg('Discipline aangemaakt', `Nieuwe discipline: <b>${esc(folderTitle(nf))}</b>. Je kunt discipline, wapen en kaliber later aanpassen via de ⓘ-knop.`);
     return nf;
   }
   return folders.find(f => f.id === v);
@@ -543,7 +546,7 @@ VIEWS.edit = async (p, cur) => {
   rescore();
 
   function layout() {
-    const W = cv.clientWidth, H = Math.round(Math.min(T.kind === 'oval' ? W * 1.5 : W, Math.max(300, innerHeight * 0.62))), dpr = devicePixelRatio || 1;
+    const W = cv.clientWidth, H = Math.round(Math.min(T.kind === 'oval' ? W * 1.5 : W, Math.max(280, innerHeight * 0.52))), dpr = devicePixelRatio || 1;
     cv.style.height = H + 'px'; cv.width = W * dpr; cv.height = H * dpr;
     if (!ed.view || ed.W !== W || ed.H !== H) ed.view = fitView(T, W, H);
     ed.W = W; ed.H = H;
@@ -553,8 +556,8 @@ VIEWS.edit = async (p, cur) => {
     if (!(SH().photo && SH().geom)) ed.showPhoto = false;
     $('#pseg').hidden = !(SH().photo && SH().geom);
     $('[data-act=vP]').classList.toggle('on', ed.showPhoto); $('[data-act=vT]').classList.toggle('on', !ed.showPhoto);
-    if (multi) $('#shtabs').innerHTML = `<span class="seg">${sheets.map((_, i) => `<button data-act="sheet" data-i="${i}" class="${i === ed.sheet ? 'on' : ''}">Schijf ${i + 1} <small>(${ed.shots.filter(s => (s.sh || 0) === i).length})</small></button>`).join('')}</span>
-      ${sheets.length < nSheets(folder) ? `<button class="btn" data-act="addsheet">${ic('camera')}Schijf ${sheets.length + 1} scannen</button>` : ''}`;
+    if (multi) $('#shtabs').innerHTML = `<span class="seg">${sheets.map((_, i) => `<button data-act="sheet" data-i="${i}" class="${i === ed.sheet ? 'on' : ''}">${sheetName(i, nSheets(folder))} <small>(${ed.shots.filter(s => (s.sh || 0) === i).length})</small></button>`).join('')}</span>
+      ${sheets.length < nSheets(folder) ? `<button class="btn" data-act="addsheet">${ic('camera')}${sheetName(sheets.length, nSheets(folder))} scannen</button>` : ''}`;
     drawScene(ctx, ed.W, ed.H, ed.view, { target: T, shots: ed.shots, sheet: multi ? ed.sheet : null, photo: SH().photo, geom: SH().geom, showPhoto: ed.showPhoto, selected: ed.sel, cal, labels: true, mono: false, mpi: false });
     if (ed.drag && ed.drag.moved) drawLoupe();
     updatePanel();
@@ -588,15 +591,15 @@ VIEWS.edit = async (p, cur) => {
     } else if (doubts.length) {
       h = `<div class="doubt"><div class="t"><b>${doubts.length} twijfelgeval${doubts.length > 1 ? 'len' : ''}</b> — controleer de oranje schoten.</div><button class="btn pri" data-act="nextdoubt">Controleren</button></div>`;
     } else if (over.length) {
-      h = `<div class="note err">${over.map(([i, k]) => `Schijf ${i + 1} heeft ${k} treffers; er mogen er ${per} zijn. De ${k - per} hoogste ${k - per === 1 ? 'telt' : 'tellen'} niet mee.`).join('<br>')} Is een treffer onterecht? Selecteer hem en tik op <b>Wis</b>.</div>`;
+      h = `<div class="note err">${over.map(([i, k]) => `${sheetName(i, nSheets(folder))} heeft ${k} treffers; er mogen er ${per} zijn. De ${k - per} hoogste ${k - per === 1 ? 'telt' : 'tellen'} niet mee.`).join('<br>')} Is een treffer onterecht? Selecteer hem en tik op <b>Wis</b>.</div>`;
     } else if (multi && sheets.length < nSheets(folder) && ed.shots.length < expected) {
-      h = `<div class="note">Deze discipline wordt op ${nSheets(folder)} schijven geschoten (${per} schoten per schijf). Tik op <b>Schijf ${sheets.length + 1} scannen</b> voor de volgende schijf.</div>`;
+      h = `<div class="note">Deze discipline wordt op ${nSheets(folder)} kaarten geschoten (${per} schoten per kaart). Tik op <b>${sheetName(sheets.length, nSheets(folder))} scannen</b> voor de volgende kaart.</div>`;
     } else if (ed.shots.length !== expected) {
       h = `<div class="note ${ed.shots.length < expected ? '' : 'err'}">${ed.shots.length < expected
         ? `Er zijn ${ed.shots.length} van ${expected} schoten gevonden. Tik op <b>+ Schot</b> en daarna op het gat om een schot toe te voegen.`
         : `Er zijn ${ed.shots.length} schoten, verwacht ${expected}. Selecteer een onterecht schot en tik op <b>Wis</b>.`}</div>`;
     }
-    if (over.length && !h.includes('mogen er')) h += `<div class="note err">${over.map(([i, k]) => `Schijf ${i + 1}: ${k} treffers, toegestaan ${per}.`).join(' ')} De hoogste overtollige treffers tellen niet mee.</div>`;
+    if (over.length && !h.includes('mogen er')) h += `<div class="note err">${over.map(([i, k]) => `${sheetName(i, nSheets(folder))}: ${k} treffers, toegestaan ${per}.`).join(' ')} De hoogste overtollige treffers tellen niet mee.</div>`;
     $('#dbox').innerHTML = h;
   }
   const focusShot = i => {
@@ -643,7 +646,7 @@ VIEWS.edit = async (p, cur) => {
       ed.sel = ed.shots.length - 1; ed.add = false;
       gest = { type: 'drag', i: ed.sel, dx: 0, dy: 0, q0: q, moved: true, added: true };
       ed.drag = gest;
-    } else gest = { type: 'pan', q0: q, o0: { ...ed.view }, moved: false };
+    } else gest = { type: 'pan', q0: q, o0: { ...ed.view }, moved: false, cx0: e.clientX, cy0: e.clientY, ly: e.clientY };
     draw();
   });
   cv.addEventListener('pointermove', e => {
@@ -664,10 +667,14 @@ VIEWS.edit = async (p, cur) => {
       Object.assign(s, scoreShot(T, s.x, s.y, cal));
       draw();
     } else if (gest.type === 'pan') {
-      if (!gest.moved && Math.hypot(q.x - gest.q0.x, q.y - gest.q0.y) < 6) return;
+      if (!gest.moved && Math.hypot(e.clientX - gest.cx0, e.clientY - gest.cy0) < 6) return;
       gest.moved = true;
-      ed.view = { s: ed.view.s, ox: gest.o0.ox + q.x - gest.q0.x, oy: gest.o0.oy + q.y - gest.q0.y };
-      draw();
+      if (ed.view.s <= fitView(T, ed.W, ed.H).s * 1.08) { // niet ingezoomd: pagina scrollen
+        window.scrollBy(0, gest.ly - e.clientY); gest.ly = e.clientY;
+      } else {
+        ed.view = { s: ed.view.s, ox: gest.o0.ox + q.x - gest.q0.x, oy: gest.o0.oy + q.y - gest.q0.y };
+        draw();
+      }
     }
   });
   const up = e => {
@@ -698,7 +705,7 @@ VIEWS.edit = async (p, cur) => {
     vT: () => { ed.showPhoto = false; draw(); },
     sheet: a => { ed.sheet = +a.dataset.i; ed.sel = -1; ed.showPhoto = !!(SH().photo && SH().geom); ed.view = fitView(T, ed.W, ed.H); draw(); },
     addsheet: async () => {
-      const src = await choose(`Schijf ${sheets.length + 1} scannen`, [{ label: 'Foto maken', value: 'cam' }, { label: 'Foto uit galerij', value: 'gal' }, { label: 'Zelf plaatsen', sub: 'Lege schijf, schoten zelf aantikken', value: 'man' }]);
+      const src = await choose(`${sheetName(sheets.length, nSheets(folder))} scannen`, [{ label: 'Foto maken', value: 'cam' }, { label: 'Foto uit galerij', value: 'gal' }, { label: 'Zelf plaatsen', sub: 'Lege schijf, schoten zelf aantikken', value: 'man' }]);
       if (!src) return;
       const idx = sheets.length;
       if (src === 'man') { sheets.push({ geom: null, photo: null, fresh: false }); }
@@ -753,7 +760,7 @@ VIEWS.edit = async (p, cur) => {
       ed.dirty = false;
       cur.guard = null;
       if (p.scan) {
-        // na opslaan: kaartdetail tonen, terug gaat naar de map
+        // na opslaan: kaartdetail tonen, terug gaat naar de discipline
         stack.pop();
         const top = stack[stack.length - 1];
         if (!(top?.view === 'folder' && top.params.id === card.folderId)) { stack.push({ view: 'folder', params: { id: card.folderId } }); history.pushState({ d: stack.length }, ''); }
@@ -780,7 +787,7 @@ VIEWS.comp = async (p, cur) => {
   }
   const need = settings.need;
   let html = `<div class="yr">${years.map(y => `<button class="btn ${y === yr ? 'on' : ''}" data-act="yr" data-y="${y}">${y}</button>`).join('')}</div>`;
-  if (!groups.size) html += `<div class="empty"><b>Nog geen competitiekaarten in ${yr}</b>Scan kaarten in een map; ze tellen automatisch mee voor de discipline van die map.</div>`;
+  if (!groups.size) html += `<div class="empty"><b>Nog geen competitiekaarten in ${yr}</b>Scan kaarten bij een discipline; ze tellen automatisch mee voor die discipline.</div>`;
   for (const [disc, list] of [...groups].sort((a, b) => b[1].length - a[1].length)) {
     const r = competition(list, need);
     const byDate = list.slice().sort((a, b) => a.date.localeCompare(b.date));
@@ -790,10 +797,11 @@ VIEWS.comp = async (p, cur) => {
       <div class="mute">${r.missing ? `Nog <b style="color:var(--ink)">${r.missing}</b> kaart${r.missing === 1 ? '' : 'en'} nodig voor ${need}.` : `De ${need} beste kaarten tellen. Een nieuwe kaart verbetert je gemiddelde als hij hoger is dan <b style="color:var(--ink)">${r.lowest}</b>.`}
       ${!r.missing ? ` Elk punt boven ${r.lowest} levert ${nl(1 / need, 3)} op je gemiddelde.` : ''}</div>
       <div class="chips">${byDate.map(c => `<span class="${r.ids.has(c.id) ? '' : 'out'}" title="${fdate(c.date)}">${c.total}</span>`).join('')}</div>
+      <div style="margin-top:10px"><button class="btn" data-act="heat" data-d="${esc(disc)}" data-y="${yr}">${ic('target')}Heatmap</button></div>
       <div class="mute" style="margin-top:8px;font-size:14px">Totaal telling: ${r.sum} punten · beste ${Math.max(...list.map(c => c.total))} · in volgorde van datum; doorgestreept telt niet mee.</div></div>`;
   }
   view().innerHTML = html;
-  cur.handlers = { yr: a => go('comp', { year: a.dataset.y }, true) };
+  cur.handlers = { yr: a => go('comp', { year: a.dataset.y }, true), heat: a => go('heat', { disc: a.dataset.d, year: a.dataset.y }) };
 };
 
 // ---------- schijven ----------
@@ -852,6 +860,7 @@ VIEWS.settings = async (p, cur) => {
     <h2>Scannen</h2>
     <p class="mute">De app herkent zelf of de kogelgaten licht (kaart op wit papier of tegen het licht) of donker zijn.</p>
     <label class="f"><input type="checkbox" id="sdec" ${settings.decimals ? 'checked' : ''}> Ook decimale score tonen (bijv. 98,4)</label>
+    <label class="f"><input type="checkbox" id="sleft" ${settings.left ? 'checked' : ''}> Linkshandig (spiegelt het advies links/rechts)</label>
     <h2>Competitie</h2>
     <label class="f" for="sneed">Aantal kaarten dat telt</label><input class="f" id="sneed" type="number" min="1" max="50" value="${settings.need}">
     <h2>Gegevens</h2>
@@ -859,6 +868,7 @@ VIEWS.settings = async (p, cur) => {
     <button class="btn" data-act="exp">Back-up maken</button> <button class="btn" data-act="imp">Back-up terugzetten</button>
     <br><br><button class="btn red" data-act="wipe">Alles wissen</button></div>`;
   $('#sdec').onchange = () => { settings.decimals = $('#sdec').checked; saveSettings(); };
+  $('#sleft').onchange = () => { settings.left = $('#sleft').checked; saveSettings(); };
   $('#sneed').onchange = () => { settings.need = Math.max(1, parseInt($('#sneed').value) || 12); saveSettings(); };
   cur.handlers = {
     exp: async () => {
@@ -875,7 +885,7 @@ VIEWS.settings = async (p, cur) => {
         try {
           const d = JSON.parse(await inp.files[0].text());
           if (d.app !== 'schijfscan') throw new Error('Geen Schijfscan-back-up');
-          if (await ask('Back-up terugzetten?', `${d.folders.length} mappen en ${d.cards.length} kaarten worden toegevoegd of overschreven. Foto's zitten niet in de back-up.`) !== 'ok') return;
+          if (await ask('Back-up terugzetten?', `${d.folders.length} disciplines en ${d.cards.length} kaarten worden toegevoegd of overschreven. Foto's zitten niet in de back-up.`) !== 'ok') return;
           for (const f of d.folders) await db.put('folders', f);
           for (const c of d.cards) await db.put('cards', c);
           if (d.targets) { targetOverrides = d.targets; await db.put('kv', targetOverrides, 'targets'); }
@@ -886,7 +896,7 @@ VIEWS.settings = async (p, cur) => {
       inp.click();
     },
     wipe: async () => {
-      if (await ask('Alles wissen?', 'Alle mappen, kaarten en foto\'s worden verwijderd. Dit kan niet ongedaan worden.', [['Annuleer', ''], ['Alles wissen', 'ok', 'pri']]) !== 'ok') return;
+      if (await ask('Alles wissen?', 'Alle disciplines, kaarten en foto\'s worden verwijderd. Dit kan niet ongedaan worden.', [['Annuleer', ''], ['Alles wissen', 'ok', 'pri']]) !== 'ok') return;
       for (const s of ['folders', 'cards', 'photos']) await db.clear(s);
       toastMsg('Gewist', 'Alle gegevens zijn verwijderd.');
     },
@@ -897,17 +907,17 @@ VIEWS.help = async () => {
   bar('Help', 'menu');
   view().innerHTML = `<div class="sec help">
   <h3>Zo werkt het</h3><ol>
-  <li>Maak een <b>map</b> per discipline (en eventueel per wapen). Kies kaliber en schietkaart.</li>
-  <li>Tik in de map op de <b>camera</b> en fotografeer de kaart, of gebruik de camera bovenin op het beginscherm: de app herkent dan zelf de kaart en kiest de bijpassende map.</li>
+  <li>Voeg een <b>discipline</b> toe (en eventueel per wapen). Kies kaliber en schietkaart.</li>
+  <li>Tik in de discipline op de <b>camera</b> en fotografeer de kaart, of gebruik de camera bovenin op het beginscherm: de app herkent dan zelf de kaart en kiest de bijpassende discipline.</li>
   <li>De app zoekt het zwarte richtvlak, herkent het kaarttype, vindt de kogelgaten en telt de score.</li>
   <li><b>Oranje</b> schoten zijn twijfelgevallen (overlappende gaten, schot op de lijn, onduidelijk gat). Controleer ze en sleep ze zo nodig naar de juiste plek.</li>
   <li>Ontbreekt een schot? Tik op <b>+ Schot</b> en tik op het gat. Een verkeerd schot selecteer je en wis je met <b>Wis</b>.</li></ol>
   <h3>Goede foto maken</h3>
   <p>Fotografeer <b>één schijf tegelijk</b>, recht van voren, zo groot mogelijk in beeld maar met de rand van de kaart rondom zichtbaar. Leg de kaart plat (niet gekreukt) en vermijd harde schaduw en spiegeling. Op wit papier of tegen het licht zijn de gaten het best te zien, maar dat is niet verplicht.</p>
   <h3>Militair Pistool en Service Pistol</h3>
-  <p>Deze disciplines worden op meerdere schijven geschoten (Militair Pistool 3, Service Pistol 2). Scan de eerste schijf; in het bewerkscherm tik je daarna op <b>Schijf 2 scannen</b> (en eventueel 3). Met de tabs wissel je tussen de schijven. Staan er op een schijf meer treffers dan toegestaan, dan tellen de hoogste overtollige treffers niet mee.</p>
+  <p>Deze disciplines worden op meerdere schijven geschoten (Militair Pistool 3 kaarten, Service Pistol 2 kaarten). Scan de eerste kaart; in het bewerkscherm tik je daarna op <b>Kaart Rechts scannen</b> (bij Militair Pistool: Kaart Midden en Kaart Rechts). Met de tabs wissel je tussen Kaart Links en Kaart Rechts. Elke kaart heeft 12 gaten (Service Pistol), samen 24 treffers. Staan er op een kaart meer treffers dan toegestaan, dan tellen de hoogste overtollige treffers niet mee.</p>
   <h3>Score</h3>
-  <p>Er wordt geteld volgens het reglement: raakt de rand van het kogelgat (schotmaat) de ringlijn, dan telt de hogere ring. Daarom is het juiste kaliber in de map belangrijk.</p>
+  <p>Er wordt geteld volgens het reglement: raakt de rand van het kogelgat (schotmaat) de ringlijn, dan telt de hogere ring. Daarom is het juiste kaliber bij de discipline belangrijk.</p>
   <h3>Interne competitie</h3>
   <p>Per discipline tellen de <b>12 beste kaarten</b> van het jaar. Lever je meer dan 12 kaarten in, dan vervangt een hogere score automatisch de laagste. Het scherm Competitie laat je gemiddelde zien, welke kaarten meetellen en welke score je nodig hebt om je gemiddelde te verbeteren. Zet bij een trainingskaart het vinkje ‘Telt mee’ uit.</p>
   <h3>Kaart niet herkend?</h3>
@@ -915,11 +925,144 @@ VIEWS.help = async () => {
   <h3>Gegevens</h3><p>Alles blijft op je telefoon. Maak via Instellingen af en toe een back-up.</p></div>`;
 };
 
+// ---------- analyse & advies (opbouw naar MantisX: richting, per schot, spoor) ----------
+const polar = (cx, cy, r, deg) => { const a = (deg - 90) * Math.PI / 180; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; };
+function wedge(cx, cy, r0, r1, a0, a1) {
+  const [x0, y0] = polar(cx, cy, r1, a0), [x1, y1] = polar(cx, cy, r1, a1), [x2, y2] = polar(cx, cy, r0, a1), [x3, y3] = polar(cx, cy, r0, a0);
+  return `M${x0.toFixed(1)} ${y0.toFixed(1)}A${r1} ${r1} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}L${x2.toFixed(1)} ${y2.toFixed(1)}A${r0} ${r0} 0 0 0 ${x3.toFixed(1)} ${y3.toFixed(1)}Z`;
+}
+const advHtml = list => list.map(a => `<div class="adv ${a.soort}"><b>${esc(a.titel)}</b><div>${esc(a.tekst)}</div></div>`).join('');
+
+function causesFor(an, sec) {
+  if (an.w === 'pistol') return (PISTOOL[sec] || []).map(([t, a]) => ({ soort: 'oorzaak', titel: t, tekst: a }));
+  const h = sec * 1.5 || 12;
+  return GEWEER.map(g => ({ g, d: Math.min(Math.abs(g.h - h) % 12, 12 - Math.abs(g.h - h) % 12) })).filter(x => x.d <= 1.6).map(x => ({ soort: 'oorzaak', titel: x.g.t, tekst: x.g.a }));
+}
+
+VIEWS.analyse = async (p, cur) => {
+  const c = await db.get('cards', p.id);
+  if (!c) return back();
+  const f = await db.get('folders', c.folderId), t = tgt(c.target || f?.target), d = discOf(f?.disc);
+  bar('Analyse', 'back', '', f ? folderTitle(f) : '');
+  const shots = c.shots || [];
+  if (c.manual || !shots.length) { view().innerHTML = '<div class="empty"><b>Geen schoten</b>Analyse is alleen mogelijk bij een gescande kaart.</div>'; return; }
+  const an = analyse(shots, t, { w: d.w, dist: d.dist, left: settings.left });
+  const scores = shots.map(s => s.score);
+  const low = lowRing(t), avg = scores.reduce((a, b) => a + b, 0) / scores.length;
+  const ratio = (avg - low) / (10 - low);
+  const rate = ratio >= 0.9 ? 'UITSTEKEND SCHIETEN' : ratio >= 0.75 ? 'GOED SCHIETEN' : ratio >= 0.5 ? 'REDELIJK, ER ZIT WINST IN' : 'RUIMTE OM TE VERBETEREN';
+  let tab = 'dir', sel = -1;
+  const secStats = SECTORS.map((_, i) => { const l = an.pts.filter(q => Math.round(((Math.atan2(q.x, -q.y) * 12 / (2 * Math.PI)) % 12 + 12) % 12 / 1.5) % 8 === i); return { n: l.length, avg: l.length ? l.reduce((a, q) => a + q.s.score, 0) / l.length : 0 }; });
+  const maxN = Math.max(1, ...secStats.map(x => x.n));
+
+  const dirSvg = () => {
+    let sv = `<svg viewBox="0 0 280 280" class="chart" role="img" aria-label="Richting en grootte"><circle cx="140" cy="140" r="122" fill="#2c2c2c"/>`;
+    secStats.forEach((x, i) => {
+      const a0 = i * 45 - 22.5, a1 = a0 + 45, op = x.n ? 0.25 + 0.75 * x.n / maxN : 0.06;
+      sv += `<path d="${wedge(140, 140, 46, 120, a0 + 0.8, a1 - 0.8)}" fill="#f39200" fill-opacity="${op.toFixed(2)}" stroke="${sel === i ? '#fff' : '#444'}" stroke-width="${sel === i ? 2.5 : 1}" data-act="sec" data-i="${i}"/>`;
+      const [tx, ty] = polar(140, 140, 86, i * 45);
+      sv += `<text x="${tx.toFixed(1)}" y="${(ty - 2).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="18" font-weight="700" pointer-events="none">${x.n || ''}</text>`;
+      if (x.n) sv += `<text x="${tx.toFixed(1)}" y="${(ty + 13).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="11" pointer-events="none">gem. ${nl(x.avg, 1)}</text>`;
+    });
+    sv += `<circle cx="140" cy="140" r="42" fill="#1e1e1e"/><text x="140" y="138" text-anchor="middle" fill="#fff" font-size="26" font-weight="700">${nl(avg, 1)}</text><text x="140" y="156" text-anchor="middle" fill="#aaa" font-size="11">gem. score</text></svg>`;
+    return sv;
+  };
+  const perSvg = () => {
+    const W = 320, H = 190, pl = 28, pr = 8, pt = 10, pb = 22, n = scores.length;
+    const lo = Math.max(0, Math.min(...scores, 10) - 1), hi = 10.5;
+    const x = i => pl + (n < 2 ? (W - pl - pr) / 2 : i * (W - pl - pr) / (n - 1)), y = v => pt + (hi - v) / (hi - lo) * (H - pt - pb - 38);
+    const dev = an.pts.map(q => Math.hypot(q.x - an.mx, q.y - an.my)), dm = Math.max(1, ...dev);
+    let sv = `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Score per schot">`;
+    for (let v = Math.ceil(lo); v <= 10; v++) sv += `<line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" stroke="#444" stroke-width="0.6"/><text x="${pl - 5}" y="${y(v) + 4}" text-anchor="end" fill="#aaa" font-size="10">${v}</text>`;
+    sv += `<line x1="${pl}" x2="${W - pr}" y1="${y(avg)}" y2="${y(avg)}" stroke="#f39200" stroke-dasharray="4 4"/>`;
+    sv += `<polyline fill="none" stroke="#fff" stroke-width="2" points="${scores.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')}"/>`;
+    sv += scores.map((v, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="4" fill="#f39200"/>`).join('');
+    const by = H - pb;
+    sv += scores.map((v, i) => `<rect x="${(x(i) - 5).toFixed(1)}" y="${(by - dev[i] / dm * 32).toFixed(1)}" width="10" height="${(dev[i] / dm * 32).toFixed(1)}" fill="#4aa3df" opacity="0.8"/><text x="${x(i).toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="#aaa" font-size="9">${i + 1}</text>`).join('');
+    return sv + '</svg>';
+  };
+  const spoor = () => {
+    const rows = an.pts.map((q, i) => `<tr><td>${i + 1}</td><td><b>${q.s.score}</b></td><td>${nl(Math.hypot(q.x - an.mx, q.y - an.my), 1)} mm</td></tr>`).join('');
+    return `<canvas class="tgt ro" id="spc"></canvas><table class="tbl"><tr><th>Schot</th><th>Score</th><th>Afstand tot groepsmidden</th></tr>${rows}</table>`;
+  };
+  const drawSpoor = () => {
+    const cv = $('#spc'); if (!cv) return;
+    const W = cv.clientWidth, H = Math.round(Math.min(W, Math.max(280, innerHeight * 0.55))), dpr = devicePixelRatio || 1;
+    cv.width = W * dpr; cv.height = H * dpr; cv.style.height = H + 'px';
+    const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#f8e7c2'; ctx.fillRect(0, 0, W, H);
+    const v = fitView(t, W, H, 6); drawTarget(ctx, t, v, false);
+    ctx.strokeStyle = 'rgba(0,150,255,.9)'; ctx.lineWidth = 2; ctx.beginPath();
+    shots.forEach((s, i) => { const X = v.ox + s.x * v.s, Y = v.oy + s.y * v.s; i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
+    ctx.stroke();
+    shots.forEach((s, i) => {
+      const X = v.ox + s.x * v.s, Y = v.oy + s.y * v.s;
+      ctx.fillStyle = '#f39200'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(X, Y, 8, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#000'; ctx.font = '700 10px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(i + 1), X, Y + 0.5);
+    });
+  };
+  const adv = advies(an);
+  const paint = () => {
+    const body = tab === 'dir' ? dirSvg() + `<div class="mute" style="text-align:center">Tik op een segment voor mogelijke oorzaken${settings.left ? ' (gespiegeld voor linkshandig)' : ''}.</div>`
+      + (sel >= 0 ? `<div class="sec"><h3>Segment ${SECTORS[sel]}: ${secStats[sel].n} schot${secStats[sel].n === 1 ? '' : 'ten'}</h3>${advHtml(causesFor(an, sel)) || '<p class="mute">Geen specifieke oorzaken voor deze richting.</p>'}</div>` : '')
+      : tab === 'per' ? perSvg() + `<div class="mute" style="text-align:center">Wit: score per schot · oranje stippellijn: gemiddelde · blauwe balken: afstand tot het groepsmidden<br>(de volgorde is die van de kaart; een foto geeft de werkelijke schietvolgorde niet prijs)</div><div class="rate">${rate}</div>`
+      : spoor();
+    $('#anb').innerHTML = body;
+    document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+    if (tab === 'trace') drawSpoor();
+  };
+  view().innerHTML = `<div class="sec"><div style="display:flex;justify-content:space-between;align-items:baseline"><div><div class="mute">Score</div><div class="avg" style="font-size:36px">${cardTotal(c)}</div></div>
+    <div class="mute" style="text-align:right">${an.n} schoten<br>spreiding ${nl(an.spreadMm, 1)} mm<br>trefpunt ${nl(an.off, 1)} mm ${an.dir}</div></div>
+    <div class="tabs"><span class="seg"><button data-act="tab" data-tab="dir" class="on">Richting</button><button data-act="tab" data-tab="per">Per schot</button><button data-act="tab" data-tab="trace">Spoor</button></span></div></div>
+    <div id="anb" class="sec"></div>
+    <div class="sec"><h2>Advies voor een betere score</h2>${advHtml(adv)}
+    <p class="mute">Gebaseerd op groepenanalyse, de pistol- en rifle-correction charts (MantisX) en schiettheorie. Het zijn indicaties op basis van het schotbeeld, geen zekerheden.</p></div>`;
+  paint();
+  const ro = new ResizeObserver(() => { if (tab === 'trace') drawSpoor(); }); ro.observe(view()); edCleanup = () => ro.disconnect();
+  cur.handlers = {
+    tab: a => { tab = a.dataset.tab; paint(); },
+    sec: a => { sel = sel === +a.dataset.i ? -1 : +a.dataset.i; paint(); },
+  };
+};
+
+// ---------- heatmap: huidige stand per discipline ----------
+VIEWS.heat = async (p, cur) => {
+  const { folders, cards } = await loadAll();
+  const fmap = new Map(folders.map(f => [f.id, f])), d = discOf(p.disc), yr = p.year || String(new Date().getFullYear());
+  bar('Heatmap', 'back', '', `${d.name}`);
+  const list = cards.filter(c => fmap.get(c.folderId)?.disc === p.disc && !c.manual && c.comp !== false && c.date.startsWith(yr) && c.shots?.length)
+    .map(c => ({ ...c, total: cardTotal(c) }));
+  const r = competition(list, settings.need);
+  let all = false;
+  if (!list.length) { view().innerHTML = '<div class="empty"><b>Geen gescande kaarten</b>Voor een heatmap zijn gescande kaarten met schoten nodig.</div>'; return; }
+  const cnt = {}; list.forEach(c => { const k = c.target || fmap.get(c.folderId).target; cnt[k] = (cnt[k] || 0) + 1; });
+  const t = tgt(Object.entries(cnt).sort((a, b) => b[1] - a[1])[0][0]);
+  const paint = () => {
+    const use = list.filter(c => (all || r.ids.has(c.id)) && (c.target || fmap.get(c.folderId).target) === t.id);
+    const shots = use.flatMap(c => c.shots);
+    const an = analyse(shots, t, { w: d.w, dist: d.dist, left: settings.left });
+    view().innerHTML = `<div class="sec"><div class="mute">${esc(d.name)} · ${yr}</div>
+      <span class="seg"><button data-act="hm" data-a="0" class="${all ? '' : 'on'}">Tellende kaarten (${use.length})</button><button data-act="hm" data-a="1" class="${all ? 'on' : ''}">Alle kaarten</button></span></div>
+      <canvas class="tgt ro" id="hm"></canvas>
+      <div class="sec"><div class="legend"><i></i><span>weinig</span><span>veel schoten</span></div>
+      <p class="mute">${shots.length} schoten op ${use.length} kaart${use.length === 1 ? '' : 'en'} · gemiddelde stand ${nl(r.avg)} · wit kruis = gemiddeld trefpunt${an ? ` (${nl(an.off, 1)} mm ${an.dir})` : ''}</p></div>
+      <div class="sec"><h2>Advies voor deze discipline</h2>${advHtml(advies(an))}</div>`;
+    const cv = $('#hm'), H = Math.round(Math.min(cv.clientWidth, Math.max(280, innerHeight * 0.55)));
+    drawHeat(cv, t, shots, { h: H }); cv.style.height = H + 'px';
+  };
+  paint();
+  cur.handlers = { hm: a => { all = a.dataset.a === '1'; paint(); } };
+};
+
 // ---------- start ----------
 (async () => {
   try {
     settings = { ...settings, ...(await db.get('kv', 'settings') || {}) };
     targetOverrides = await db.get('kv', 'targets') || [];
+    for (const f of await db.all('folders')) {
+      const d = DISCIPLINES.find(x => x.abbr === f.disc);
+      if (d?.sheets && (f.sheets !== d.sheets || f.shots !== d.shots)) await db.put('folders', { ...f, sheets: d.sheets, shots: d.shots });
+    }
   } catch (e) { console.warn(e); }
   navigator.storage?.persist?.().catch(() => {});
   stack.push({ view: 'home', params: {} });
