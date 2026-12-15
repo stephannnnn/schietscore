@@ -31,6 +31,10 @@ export function drawScene(ctx, W, H, view, o) {
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(photo, 0, 0);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (o.rings && t.kind !== 'oval') { // de ringen zoals de app ze telt, over de foto
+      ctx.lineWidth = 1.2;
+      t.d.forEach((dd, i) => { ctx.strokeStyle = i === 0 ? '#ff00ff' : '#00e060'; ctx.beginPath(); ctx.arc(view.ox, view.oy, dd / 2 * view.s, 0, Math.PI * 2); ctx.stroke(); });
+    }
   } else drawTarget(ctx, t, view, mono);
   // schoten
   all.forEach((sh, i) => {

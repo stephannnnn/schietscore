@@ -1,4 +1,4 @@
-import { TARGETS, DISCIPLINES, DISC_GROUPS, CALIBERS, scoreShot, borderDistance, groupStats, competition, ringDia, lowRing, sheetName, extent } from './targets.js';
+import { TARGETS, DISCIPLINES, DISC_GROUPS, CALIBERS, scoreShot, borderDistance, unitMm, groupStats, competition, ringDia, lowRing, sheetName, extent } from './targets.js';
 import { analyse, advies, serieAdvies, oorzaken, sectorOf, SECTORS } from './advies.js';
 import { loadImage, analyze } from './detect.js';
 import { drawScene, drawTarget, drawHeat, fitView, targetThumb } from './render.js';
@@ -533,6 +533,7 @@ VIEWS.edit = async (p, cur) => {
 
   view().innerHTML = `${multi ? '<div class="tools" id="shtabs"></div>' : ''}<div class="tools">
       <span class="seg" id="pseg"><button data-act="vP" class="${ed.showPhoto ? 'on' : ''}">Foto</button><button data-act="vT" class="${ed.showPhoto ? '' : 'on'}">Schijf</button></span>
+      <button class="btn" data-act="ringen" id="bring">Ringen</button>
       <button class="btn" data-act="addm" id="badd">${ic('plus')}Schot</button>
       <button class="btn red" data-act="delshot" id="bdel" hidden>${ic('del')}Wis</button>
       <button class="ib" data-act="undo" aria-label="Ongedaan maken">${ic('undo')}</button>
@@ -540,6 +541,12 @@ VIEWS.edit = async (p, cur) => {
     </div>
     <canvas class="tgt" id="cv"></canvas>
     <div id="dbox"></div>
+    <div class="sec" id="alg" hidden><b>Ringen uitlijnen</b>
+      <p class="mute">De groene ringen zijn de ringen zoals de app telt (magenta = 10). Schuif tot ze over de gedrukte ringen van de foto liggen. De schoten blijven op hun gat staan en de score wordt opnieuw geteld.</p>
+      <label class="f">Maat: <output id="o_s">0</output>%</label><input class="f" type="range" id="al_s" min="-6" max="6" step="0.1" value="0">
+      <label class="f">Horizontaal: <output id="o_x">0</output> mm</label><input class="f" type="range" id="al_x" min="-8" max="8" step="0.1" value="0">
+      <label class="f">Verticaal: <output id="o_y">0</output> mm</label><input class="f" type="range" id="al_y" min="-8" max="8" step="0.1" value="0">
+      <button class="btn" data-act="alreset">Terug naar automatisch</button></div>
     <div class="scoreline" id="sl"></div>
     <div class="sec"><div class="grid2"><div><label class="f" for="edd">Datum</label><input class="f" type="date" id="edd" value="${card.date}"></div>
       <div><label class="f" for="edt">Kaart</label><select class="f" id="edt">${targets().map(x => `<option value="${x.id}" ${x.id === t.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div></div>
@@ -564,10 +571,14 @@ VIEWS.edit = async (p, cur) => {
   function draw() {
     if (!(SH().photo && SH().geom)) ed.showPhoto = false;
     $('#pseg').hidden = !(SH().photo && SH().geom);
+    const canAlign = !!(SH().photo && SH().geom && !SH().geom.multi && T.kind !== 'oval');
+    $('#bring').hidden = !canAlign; $('#bring').classList.toggle('on', !!ed.rings);
+    $('#alg').hidden = !(canAlign && ed.rings);
+    if (!$('#alg').hidden) { const al = SH().al || { s: 0, x: 0, y: 0 }; for (const k of ['s', 'x', 'y']) { $('#al_' + k).value = al[k]; $('#o_' + k).textContent = nl(al[k], 1); } }
     $('[data-act=vP]').classList.toggle('on', ed.showPhoto); $('[data-act=vT]').classList.toggle('on', !ed.showPhoto);
     if (multi) $('#shtabs').innerHTML = `<span class="seg">${sheets.map((_, i) => `<button data-act="sheet" data-i="${i}" class="${i === ed.sheet ? 'on' : ''}">${sheetName(i, nSheets(folder))} <small>(${ed.shots.filter(s => (s.sh || 0) === i).length})</small></button>`).join('')}</span>
       ${sheets.length < nSheets(folder) ? `<button class="btn" data-act="addsheet">${ic('camera')}${sheetName(sheets.length, nSheets(folder))} scannen</button>` : ''}`;
-    drawScene(ctx, ed.W, ed.H, ed.view, { target: T, shots: ed.shots, sheet: multi ? ed.sheet : null, photo: SH().photo, geom: SH().geom, showPhoto: ed.showPhoto, selected: ed.sel, cal, labels: true, mono: false, mpi: false });
+    drawScene(ctx, ed.W, ed.H, ed.view, { target: T, shots: ed.shots, sheet: multi ? ed.sheet : null, photo: SH().photo, geom: SH().geom, showPhoto: ed.showPhoto, rings: ed.rings && ed.showPhoto, selected: ed.sel, cal, labels: true, mono: false, mpi: false });
     if (ed.drag && ed.drag.moved) drawLoupe();
     updatePanel();
   }
@@ -588,7 +599,8 @@ VIEWS.edit = async (p, cur) => {
   function updatePanel() {
     const sc = ed.shots.map(s => s.score), tot = shotsTotal(ed.shots, folder), over = overSheets(ed.shots, folder);
     const dec = settings.decimals ? ` <span class="d">(${nl(ed.shots.reduce((a, s) => a + s.dec, 0), 1)})</span>` : '';
-    $('#sl').innerHTML = `Score: <b>${tot}</b>${dec} · ${ed.shots.length}/${expected} schoten<div class="shots">${sc.slice().sort((a, b) => b - a).join(' ') || '–'}</div>`;
+    const si = ed.sel >= 0 && ed.shots[ed.sel] ? `<div class="mute">Schot ${ed.sel + 1}: <b style="color:#fff">${ed.shots[ed.sel].score}</b> · ${nl(ed.shots[ed.sel].dist ?? 0, 1)} mm van het midden · de rand van het gat (${nl(cal, 2)} mm) telt</div>` : '';
+    $('#sl').innerHTML = `Score: <b>${tot}</b>${dec} · ${ed.shots.length}/${expected} schoten${si}<div class="shots">${sc.slice().sort((a, b) => b - a).join(' ') || '–'}</div>`;
     $('#bdel').hidden = ed.sel < 0;
     $('#badd').classList.toggle('on', ed.add);
     const doubts = ed.shots.map((s, i) => [s, i]).filter(([s]) => s.doubt);
@@ -703,6 +715,23 @@ VIEWS.edit = async (p, cur) => {
     draw();
   }, { passive: false });
 
+  // ringen uitlijnen: geometrie van de schijf verschuiven/schalen; schoten blijven op hun pixel staan
+  const gPx = (g, u, v) => { const [a, b, c] = g.M, d = a * c - b * b; return [g.cx + (c * u - b * v) / d, g.cy + (-b * u + a * v) / d]; };
+  const gU = (g, x, y) => { const dx = x - g.cx, dy = y - g.cy; return [g.M[0] * dx + g.M[1] * dy, g.M[1] * dx + g.M[2] * dy]; };
+  function realign(sv, xv, yv, reset) {
+    const sh = SH(), g = sh.geom; if (!g) return;
+    const plain = o => ({ cx: o.cx, cy: o.cy, M: [...o.M], U: o.U });
+    if (!sh.g0) sh.g0 = plain(g);
+    const g0 = sh.g0, U = g.U || unitMm(T);
+    if (reset) { sv = 0; xv = 0; yv = 0; }
+    const sc = 1 + sv / 100, [a, b, c] = g0.M, d = a * c - b * b;
+    const ng = { ...plain(g0), M: g0.M.map(v => v / sc) };
+    ng.cx = g0.cx + ((c * xv - b * yv) / d) / U; ng.cy = g0.cy + ((-b * xv + a * yv) / d) / U;
+    for (const s of ed.shots) if ((s.sh || 0) === (multi ? ed.sheet : 0)) { const [px, py] = gPx(g, s.x / U, s.y / U), [u, v] = gU(ng, px, py); s.x = u * U; s.y = v * U; }
+    sh.geom = ng; sh.al = { s: sv, x: xv, y: yv };
+    rescore(); ed.dirty = true; draw();
+  }
+  $('#alg').addEventListener('input', e => { if (!e.target.id?.startsWith('al_')) return; realign(+$('#al_s').value, +$('#al_x').value, +$('#al_y').value); });
   layout();
   const ro = new ResizeObserver(() => layout());
   ro.observe(cv);
@@ -710,6 +739,8 @@ VIEWS.edit = async (p, cur) => {
   if (ed.shots.some(s => s.doubt) && p.scan) setTimeout(() => updatePanel(), 0);
 
   cur.handlers = {
+    ringen: () => { ed.rings = !ed.rings; if (ed.rings) ed.showPhoto = true; draw(); },
+    alreset: () => { const sh = SH(); if (sh.g0) realign(0, 0, 0, true); },
     vP: () => { ed.showPhoto = true; draw(); },
     vT: () => { ed.showPhoto = false; draw(); },
     sheet: a => { ed.sheet = +a.dataset.i; ed.sel = -1; ed.showPhoto = !!(SH().photo && SH().geom); ed.view = fitView(T, ed.W, ed.H); draw(); },
@@ -881,7 +912,10 @@ VIEWS.settings = async (p, cur) => {
   $('#sneed').onchange = () => { settings.need = Math.max(1, parseInt($('#sneed').value) || 12); saveSettings(); };
   cur.handlers = {
     exp: async () => {
-      const data = { app: 'schijfscan', v: 1, date: new Date().toISOString(), folders: await db.all('folders'), cards: await db.all('cards'), settings, targets: targetOverrides };
+      const cards = await db.all('cards'), photos = {};
+      const toUrl = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
+      for (const c of cards) for (let i = 0; i < 4; i++) { const k = photoKey(c.id, i), b = await db.get('photos', k); if (b) photos[k] = await toUrl(b); }
+      const data = { app: 'schijfscan', v: 2, date: new Date().toISOString(), folders: await db.all('folders'), cards, photos, settings, targets: targetOverrides };
       const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob); a.download = `schijfscan-backup-${today()}.json`;
@@ -894,9 +928,11 @@ VIEWS.settings = async (p, cur) => {
         try {
           const d = JSON.parse(await inp.files[0].text());
           if (d.app !== 'schijfscan') throw new Error('Geen Schijfscan-back-up');
-          if (await ask('Back-up terugzetten?', `${d.folders.length} disciplines en ${d.cards.length} kaarten worden toegevoegd of overschreven. Foto's zitten niet in de back-up.`) !== 'ok') return;
+          if (await ask('Back-up terugzetten?', `${d.folders.length} disciplines en ${d.cards.length} kaarten worden toegevoegd of overschreven${d.photos ? ' (inclusief foto\'s)' : '. Foto\'s zitten niet in deze back-up'}.`) !== 'ok') return;
           for (const f of d.folders) await db.put('folders', f);
           for (const c of d.cards) await db.put('cards', c);
+          for (const [k, u] of Object.entries(d.photos || {})) await db.put('photos', await (await fetch(u)).blob(), k);
+          await db.put('kv', 0, 'scoreV'); await rescoreAll();
           if (d.targets) { targetOverrides = d.targets; await db.put('kv', targetOverrides, 'targets'); }
           if (d.settings) { settings = { ...settings, ...d.settings }; await saveSettings(); }
           toastMsg('Klaar', 'De back-up is teruggezet.');
