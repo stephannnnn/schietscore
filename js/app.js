@@ -50,6 +50,7 @@ const saveSettings = () => db.put('kv', settings, 'settings');
 // ---------- navigatie ----------
 const stack = [];
 let skipPop = 0;
+const backWaiters = [];
 const modals = [];
 function go(view, params = {}, replace = false) {
   if (replace && stack.length) stack[stack.length - 1] = { view, params };
@@ -58,7 +59,7 @@ function go(view, params = {}, replace = false) {
 }
 const back = () => history.back();
 window.addEventListener('popstate', async () => {
-  if (skipPop) { skipPop--; return; }
+  if (skipPop) { skipPop--; backWaiters.shift()?.(); return; }
   if (modals.length) { modals[modals.length - 1].close(null, true); return; }
   if ($('#drawer').classList.contains('open')) { $('#drawer').classList.remove('open'); history.pushState({ d: stack.length }, ''); return; }
   const cur = stack[stack.length - 1];
@@ -81,8 +82,16 @@ function modal(html, cls = '') {
     close(v, fromPop) {
       if (m.closed) return; m.closed = true;
       el.remove(); modals.splice(modals.indexOf(m), 1);
-      if (!fromPop) { skipPop++; history.back(); }
-      done(v);
+      if (!fromPop) {
+        // wacht tot history.back() is afgehandeld; anders raakt de geschiedenis uit de pas
+        // als er meteen daarna een nieuw scherm wordt geopend en de terugknop dan niet meer werkt
+        skipPop++;
+        let fin = false;
+        const w = () => { if (fin) return; fin = true; clearTimeout(tm); const i = backWaiters.indexOf(w); if (i >= 0) backWaiters.splice(i, 1); done(v); };
+        const tm = setTimeout(() => { if (!fin) { skipPop = Math.max(0, skipPop - 1); w(); } }, 400);
+        backWaiters.push(w);
+        history.back();
+      } else done(v);
     },
   };
   modals.push(m);
