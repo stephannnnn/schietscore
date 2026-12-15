@@ -39,6 +39,23 @@ jobs:
           done
           mkdir -p $RES/values
           printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#F1DFB4</color>\n</resources>\n' > $RES/values/ic_launcher_background.xml
+      - name: Vaste handtekening en oplopende versie (zodat een nieuwe APK de oude bijwerkt, met behoud van gegevens)
+        run: |
+          cp signing/schijfscan-debug.keystore android/app/schijfscan-debug.keystore
+          sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"1.${{ github.run_number }}\"/" android/app/build.gradle
+          cat >> android/app/build.gradle <<'EOF'
+          android {
+              signingConfigs {
+                  debug {
+                      storeFile file('schijfscan-debug.keystore')
+                      storePassword 'android'
+                      keyAlias 'schijfscan'
+                      keyPassword 'android'
+                  }
+              }
+          }
+          EOF
+          grep -n "versionCode\|versionName" android/app/build.gradle
       - run: npx cap sync android
       - run: cd android && ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
